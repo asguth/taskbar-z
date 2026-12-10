@@ -16,7 +16,7 @@ fn main() {
     recurso
         .set("ProductName", "Taskbar Z")
         .set("FileDescription", "Taskbar Z")
-        .set("LegalCopyright", "MIT");
+        .set("LegalCopyright", "GPL-3.0");
     if let Err(e) = recurso.compile() {
         println!("cargo:warning=recursos nao embutidos no exe: {e}");
     }

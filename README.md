@@ -72,3 +72,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do exe é gerado pelo pró
   da bandeja em si não são reproduzidos.
 - Brilho só em monitores com DDC/CI (externos); telas de notebook não aparecem.
 - Wi-Fi e Bluetooth dependem da API de rádios do Windows; sem permissão aparecem "Indisponível".
+
+## Licença
+
+[GNU GPL v3](LICENSE). Ícones da [Phosphor](https://phosphoricons.com) (MIT, `assets/icones/LICENSE-phosphor`).

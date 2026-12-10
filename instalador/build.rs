@@ -19,7 +19,7 @@ fn main() {
     r.set_icon(&ico.to_string_lossy())
         .set("ProductName", "Taskbar Z")
         .set("FileDescription", "Instalador do Taskbar Z")
-        .set("LegalCopyright", "MIT");
+        .set("LegalCopyright", "GPL-3.0");
     if let Err(e) = r.compile() {
         println!("cargo:warning=recursos nao embutidos: {e}");
     }

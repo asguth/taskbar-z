@@ -3,7 +3,7 @@ name = "instalador"
 version = "0.1.0-beta"
 edition = "2024"
 description = "Instalador do Taskbar Z (embute o exe e a DLL do tema do Explorer)"
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 
 [[bin]]

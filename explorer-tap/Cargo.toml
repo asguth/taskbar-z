@@ -3,7 +3,7 @@ name = "taskbarz-explorer"
 version = "0.1.0"
 edition = "2024"
 description = "Taskbar Z: tema Liquid Glass dentro do Explorador de Arquivos (TAP de diagnostico XAML)"
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
