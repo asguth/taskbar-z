@@ -160,7 +160,7 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 ## Compilar
 
 ```powershell
-# Precisa do Rust (stable, edition 2024), do toolchain MSVC e do Inno Setup 6 (winget install JRSoftware.InnoSetup)
+# Precisa do Rust (stable, edition 2024) e do toolchain MSVC
 cargo build --release -p taskbar-z -p taskbarz-explorer
 .\target\release\TaskbarZ.exe              # o shell (barra + dock)
 .\target\release\TaskbarZ.exe --config     # Preferências
@@ -179,7 +179,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `src/preferencias.rs` | Janela de Preferências (egui) |
 | `src/i18n.rs` | Idiomas (português como fonte, inglês e espanhol) |
 | `explorer-tap` | DLL que aplica o tema no Explorador por dentro |
-| `instalador` | Script do Inno Setup do instalador por usuário (`TaskbarZ.iss`) |
+| `instalador` | Instalador por usuário com atualização automática |
 
 ## Limites conhecidos
 - A lista da bandeja vem do registro da área de notificação do Windows 11. Os ícones da bandeja em si não são reproduzidos.

@@ -123,11 +123,7 @@ pub fn instalar(r: &Release) -> Result<(), String> {
         return Err("download incompleto".into());
     }
     log(&format!("atualizacao: instalando {} ({})", r.versao, destino.display()));
-    // Instalador Inno Setup: sem janelas, sem perguntas, sem reiniciar.
-    std::process::Command::new(&destino)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
-        .spawn()
-        .map_err(|e| format!("abrir o instalador: {e}"))?;
+    std::process::Command::new(&destino).arg("--silencioso").spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
     Ok(())
 }
 

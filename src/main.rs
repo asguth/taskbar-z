@@ -70,7 +70,7 @@ fn main() {
     } else if tem("--desinstalar") {
         desinstalar()
     } else if tem("--antes-de-desinstalar") {
-        // Chamado pelo desinstalador do Inno, que depois apaga os arquivos e o atalho.
+        // Limpeza sem apagar arquivos (para um desinstalador externo chamar antes de apagar).
         limpar_antes_de_desinstalar();
         0
     } else if tem("--restaurar") {

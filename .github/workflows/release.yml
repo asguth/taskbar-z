@@ -51,13 +51,6 @@ jobs:
             exit 1
           }
 
-      - name: Inno Setup
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup -y --no-progress
-          }
-
       - name: Compilar (exe, DLL do Explorer e instalador)
         shell: pwsh
         run: ./empacotar.ps1

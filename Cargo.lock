@@ -1420,6 +1420,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "instalador"
+version = "0.2.2-beta"
+dependencies = [
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+ "winresource",
+]
+
+[[package]]
 name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2759,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "taskbar-z"
-version = "0.2.1-beta"
+version = "0.2.2-beta"
 dependencies = [
  "eframe",
  "fontdue",
