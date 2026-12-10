@@ -131,6 +131,16 @@ Não. Elas ficam em `%AppData%\TaskbarZ`, fora da pasta do programa. Antes de um
 Português (Brasil), English e Español. Por padrão o Taskbar Z segue o idioma de exibição do Windows; dá para trocar em Preferências → Geral → Idioma.
 </details>
 
+## VirusTotal
+
+O instalador de cada release vai sozinho para o [VirusTotal](https://www.virustotal.com) pelo [workflow de release](.github/workflows/release.yml). Se algum antivírus acusar, a release fica retida como rascunho e não é publicada. Compare o SHA-256 abaixo com o arquivo `.sha256` anexado à release, ou com `Get-FileHash TaskbarZ-Setup-<versão>.exe` no PowerShell.
+
+> Programas novos e sem assinatura às vezes recebem detecções genéricas de machine learning (nomes terminados em `!ml`, como `Wacatac.B!ml`). São falsos positivos e são reportados ao fabricante sempre que aparecem.
+
+<!-- VT:LINHAS -->
+| Versão | Data | SHA-256 | VirusTotal |
+|---|---|---|---|
+
 ## Compilar
 
 ```powershell
@@ -141,6 +151,8 @@ cargo build --release -p taskbar-z -p taskbarz-explorer
 .\target\release\TaskbarZ.exe --sair       # fecha e devolve a barra do Windows
 .\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe
 ```
+
+**As releases são compiladas pelo GitHub Actions**, numa máquina Windows limpa, direto do commit da tag ([workflow](.github/workflows/release.yml)). Cada release traz o link do log da compilação e o SHA-256 do instalador, para você conferir que o que baixou é exatamente o que saiu deste código.
 
 Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenhado em código: `TaskbarZ.exe --makeicon assets/TaskbarZ.ico`.
 

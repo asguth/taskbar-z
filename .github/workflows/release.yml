@@ -6,6 +6,10 @@
 #
 #   Actions -> Release -> Run workflow (manual)
 #     -> so compila e guarda o instalador como artefato da execucao. Nao publica nada.
+#
+# VirusTotal (com o segredo VT_API_KEY): o instalador vai para analise e o resultado entra nas
+# notas. Se algum antivirus acusar, a release fica como RASCUNHO (nao publica) e o README nao
+# muda; limpo, ela sai como Latest e a tabela "VirusTotal" dos dois READMEs ganha a versao.
 
 name: Release
 
@@ -20,8 +24,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -59,9 +65,40 @@ jobs:
           "sha=$h" >> $env:GITHUB_OUTPUT
           Write-Host "SHA-256: $h"
 
+      - name: VirusTotal
+        id: vt
+        if: env.VT_API_KEY != ''
+        shell: pwsh
+        run: |
+          $arq = "dist/TaskbarZ-Setup-${{ steps.versao.outputs.versao }}.exe"
+          $sha = "${{ steps.hash.outputs.sha }}".ToLower()
+          $cab = @{ "x-apikey" = $env:VT_API_KEY }
+          $envio = curl.exe -s --fail-with-body -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $env:VT_API_KEY" -F "file=@$arq" | ConvertFrom-Json
+          $id = $envio.data.id
+          if (-not $id) { Write-Error "VirusTotal nao aceitou o envio"; exit 1 }
+          # A analise leva de 1 a 5 minutos; a API gratuita aceita 4 consultas por minuto.
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Seconds 20
+            $a = Invoke-RestMethod -Headers $cab "https://www.virustotal.com/api/v3/analyses/$id"
+            if ($a.data.attributes.status -eq "completed") { break }
+          }
+          $st = $a.data.attributes.stats
+          $acusam = [int]$st.malicious + [int]$st.suspicious
+          $total = [int]$st.malicious + [int]$st.suspicious + [int]$st.undetected + [int]$st.harmless
+          $url = "https://www.virustotal.com/gui/file/$sha"
+          "acusam=$acusam" >> $env:GITHUB_OUTPUT
+          "total=$total" >> $env:GITHUB_OUTPUT
+          "url=$url" >> $env:GITHUB_OUTPUT
+          "### VirusTotal: $acusam / $total`n$url" >> $env:GITHUB_STEP_SUMMARY
+          if ($acusam -gt 0) {
+            $nomes = $a.data.attributes.results.PSObject.Properties | Where-Object { $_.Value.category -in "malicious", "suspicious" } | ForEach-Object { "$($_.Name): $($_.Value.result)" }
+            Write-Warning "VirusTotal: $acusam antivirus acusaram: $($nomes -join '; ')"
+            "`nAcusaram: $($nomes -join '; ')" >> $env:GITHUB_STEP_SUMMARY
+          }
+
       - name: Guardar o instalador (execucao manual)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: TaskbarZ-Setup-${{ steps.versao.outputs.versao }}
           path: dist/TaskbarZ-Setup-*
@@ -78,11 +115,45 @@ jobs:
           git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
           $notas = git tag -l --format='%(contents)' $tag
           $notas += "`n`n---`n**Built by GitHub Actions** from commit ${{ github.sha }} ([build log](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})).`n`nSHA-256 ``TaskbarZ-Setup-$v.exe``: ``${{ steps.hash.outputs.sha }}``"
+          $vtUrl = "${{ steps.vt.outputs.url }}"
+          $acusam = "${{ steps.vt.outputs.acusam }}"
+          if ($vtUrl) { $notas += "`n`n**VirusTotal:** [$acusam / ${{ steps.vt.outputs.total }} detections]($vtUrl)" }
           $notas | Out-File -Encoding utf8 notas.md
+          # Acusado por algum antivirus: fica como rascunho para revisar (e reportar o falso positivo).
+          $rascunho = ($acusam -and [int]$acusam -gt 0)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --clobber
-            gh release edit $tag --notes-file notas.md --draft=false --latest
+            if ($rascunho) { gh release edit $tag --notes-file notas.md --draft=true }
+            else { gh release edit $tag --notes-file notas.md --draft=false --latest }
+          } elseif ($rascunho) {
+            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --title "Taskbar Z $v" --notes-file notas.md --draft
           } else {
             gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --title "Taskbar Z $v" --notes-file notas.md --latest
           }
+          if ($rascunho) { Write-Warning "Release $tag ficou como RASCUNHO: $acusam antivirus acusaram no VirusTotal."; exit 1 }
+
+      - name: Tabela VirusTotal no README
+        if: startsWith(github.ref, 'refs/tags/') && steps.vt.outputs.url != '' && steps.vt.outputs.acusam == '0'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.versao.outputs.versao }}"
+          $tag = "${{ github.ref_name }}"
+          $sha = "${{ steps.hash.outputs.sha }}".ToLower()
+          $rel = "${{ github.server_url }}/${{ github.repository }}/releases/tag/$tag"
+          $data = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          git fetch origin main
+          git checkout -B main origin/main
+          foreach ($par in @(@("README.md", "View report"), @("README.pt-BR.md", "Ver análise"))) {
+            $arq = $par[0]
+            $texto = [IO.File]::ReadAllText($arq)
+            $linha = "| [$v]($rel) | $data | ``$sha`` | [${{ steps.vt.outputs.acusam }} / ${{ steps.vt.outputs.total }} · $($par[1])](${{ steps.vt.outputs.url }}) |"
+            # Logo abaixo do cabecalho da tabela que vem depois do marcador (mais nova em cima).
+            $texto = [regex]::Replace($texto, '(<!-- VT:LINHAS -->\r?\n\|[^\n]*\n\|[-| ]+\|\r?\n)', { param($m) $m.Value + $linha + "`n" })
+            [IO.File]::WriteAllText($arq, $texto)
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README.pt-BR.md
+          git commit -m "VirusTotal: $tag"
+          git push origin main
