@@ -73,6 +73,29 @@ struct Prefs {
     tutorial: Option<usize>,
     /// Nome digitado para salvar o material personalizado do Explorer.
     nome_material: String,
+    /// Explorer com a DLL de uma versao anterior (checado a cada poucos segundos).
+    explorer_antigo: Checagem,
+}
+
+/// Resultado de uma checagem cara, refeita no maximo a cada 5 s.
+struct Checagem {
+    valor: bool,
+    em: Option<Instant>,
+}
+
+impl Checagem {
+    fn elapsed_ou_checa(&mut self) -> bool {
+        if self.em.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            self.valor = win::explorer::versao_antiga_carregada();
+            self.em = Some(Instant::now());
+        }
+        self.valor
+    }
+
+    fn forcar(&mut self, v: bool) {
+        self.valor = v;
+        self.em = Some(Instant::now() + Duration::from_secs(10));
+    }
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -90,7 +113,7 @@ pub fn rodar() -> i32 {
     let nome = win::wide("Local\\TaskbarZ.Preferencias");
     let m = unsafe { windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 1, nome.as_ptr()) };
     if m.is_null() || unsafe { windows_sys::Win32::Foundation::GetLastError() } == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
-        let titulo = win::wide("Taskbar Z — Preferências");
+        let titulo = win::wide(tr("Taskbar Z — Preferências"));
         unsafe {
             let h = windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(std::ptr::null(), titulo.as_ptr());
             if !h.is_null() {
@@ -103,7 +126,7 @@ pub fn rodar() -> i32 {
     let lado = 64;
     let opcoes = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Taskbar Z — Preferências")
+            .with_title(tr("Taskbar Z — Preferências"))
             .with_app_id("TaskbarZ.Preferencias")
             .with_inner_size([900.0, 640.0])
             .with_min_inner_size([760.0, 520.0])
@@ -158,6 +181,7 @@ pub fn rodar() -> i32 {
                 cfg_mod: crate::config::modificado(),
                 tutorial: if cfg_tutorial { None } else { Some(0) },
                 nome_material: String::new(),
+                explorer_antigo: Checagem { valor: false, em: None },
             }))
         }),
     );
@@ -1152,6 +1176,24 @@ impl Prefs {
     /// cantos e aro.
     fn pagina_explorer(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr("Tema Liquid Glass do Taskbar Z para o Explorador de Arquivos. Aplicado em todas as janelas do Explorer enquanto o Taskbar Z estiver aberto; desligando, elas voltam ao normal.")).color(FRACO));
+        // Atualizou e o Explorer ainda roda a DLL antiga: o tema novo so entra reiniciando.
+        if self.cfg.explorer.ativo && self.explorer_antigo.elapsed_ou_checa() {
+            cartao(ui, "", |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(RichText::new(tr("O Explorer precisa reiniciar")).family(forte()).color(Color32::from_rgb(0xFF, 0x9F, 0x0A)));
+                        ui.label(RichText::new(tr("Ele ainda está com a versão anterior do tema. Reiniciar fecha as janelas de pastas abertas.")).size(11.5).color(FRACO));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if botao(ui, "Reiniciar o Explorer", true).clicked() {
+                            std::thread::spawn(win::explorer::reiniciar_explorer);
+                            self.explorer_antigo.forcar(false);
+                        }
+                    });
+                });
+            });
+        }
         let t = &mut self.cfg.explorer;
         cartao(ui, "Tema", |ui| {
             chave(ui, "Liquid Glass no Explorer", "Fundo translúcido do Windows atrás da janela inteira", &mut t.ativo);
@@ -1252,7 +1294,7 @@ impl Prefs {
             ui.label(RichText::new(tr("Taskbar Z")).family(forte()).size(26.0).color(TEXTO));
             ui.label(RichText::new(trf("Versão {}", &[&env!("CARGO_PKG_VERSION")])).color(FRACO));
             ui.add_space(10.0);
-            ui.label(RichText::new(tr("Barra de menus + dock em Liquid Glass para Windows, feita em Rust.")).color(TEXTO));
+            ui.label(RichText::new(tr("Barra de menus + dock em Liquid Glass para Windows 11, feita em Rust.")).color(TEXTO));
             ui.add_space(14.0);
         });
         cartao(ui, "Atualizações", |ui| {

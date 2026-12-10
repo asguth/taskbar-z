@@ -63,10 +63,15 @@ fn reverter(h: HWND) {
     definir(h, DWMWA_BORDER_COLOR, COR_PADRAO);
 }
 
-/// Mantem o tema nas janelas do Explorer. `feitas` lembra quem ja recebeu o tema atual.
+/// Mantem o tema nas janelas do Explorer. `feitas` lembra quem ja recebeu os atributos do DWM
+/// do tema atual (refeitos quando a config muda); `injetadas`, quem ja tem a DLL ligada. A DLL
+/// le a config sozinha e liga/desliga o tema por conta propria, entao cada janela e ligada uma
+/// vez so: reconectar a cada mudanca abria outra sessao de diagnostico e derrubava o tema
+/// (o Explorer so aguenta uma).
 #[derive(Default)]
 pub struct TemaExplorer {
     feitas: HashSet<isize>,
+    injetadas: HashSet<isize>,
     atual: Option<ExplorerTema>,
 }
 
@@ -82,10 +87,13 @@ impl TemaExplorer {
         }
         let abertas = janelas();
         self.feitas.retain(|h| abertas.contains(&(*h as HWND)));
+        self.injetadas.retain(|h| abertas.contains(&(*h as HWND)));
         let mut novas = Vec::new();
         for h in abertas {
             if self.feitas.insert(h as isize) {
                 aplicar(h, t);
+            }
+            if self.injetadas.insert(h as isize) {
                 let mut pid = 0u32;
                 unsafe { GetWindowThreadProcessId(h, &mut pid) };
                 if pid != 0 && !novas.contains(&pid) {
@@ -104,6 +112,7 @@ impl TemaExplorer {
                 reverter(h);
             }
         }
+        // `injetadas` fica: a DLL continua nas janelas e religa sozinha quando o tema voltar.
         self.feitas.clear();
     }
 }
@@ -248,6 +257,35 @@ fn funcao_ixde(pid: u32, modulo: &str) -> Option<Ixde> {
         let f = GetProcAddress(h, c"InitializeXamlDiagnosticsEx".as_ptr().cast())?;
         Some(std::mem::transmute::<_, Ixde>(f))
     }
+}
+
+/// Algum Explorer aberto ainda esta com uma versao anterior da DLL do tema (o Taskbar Z foi
+/// atualizado e o Explorer nao reiniciou)? As correcoes novas so entram depois de reiniciar.
+pub fn versao_antiga_carregada() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Ok(meta) = std::fs::metadata(exe.with_file_name("taskbarz_explorer.dll")) else { return false };
+    let carimbo = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let atual = format!("taskbarz_explorer-{carimbo}-{}.dll", meta.len());
+    let mut pids: Vec<u32> = Vec::new();
+    let barra = unsafe { FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    for h in janelas().into_iter().chain((!barra.is_null()).then_some(barra)) {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(h, &mut pid) };
+        if pid != 0 && !pids.contains(&pid) {
+            pids.push(pid);
+        }
+    }
+    pids.into_iter().any(|p| modulos(p).iter().any(|m| m.contains("taskbarz_explorer-") && !m.ends_with(&atual)))
+}
+
+/// Reinicia o Explorer (barra do Windows e janelas de pastas) para ele carregar a DLL nova.
+pub fn reiniciar_explorer() {
+    use std::os::windows::process::CommandExt;
+    const SEM_JANELA: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("taskkill.exe").args(["/f", "/im", "explorer.exe"]).creation_flags(SEM_JANELA).status();
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let _ = std::process::Command::new(format!("{windir}\\explorer.exe")).spawn();
 }
 
 /// Copia a DLL para %LocalAppData%\TaskbarZ\tap com nome por versao: a que o Explorer ja

@@ -39,12 +39,17 @@ fn main() {
         return;
     }
 
+    // Idioma da interface antes de qualquer janela ou aviso (o servico roda como SYSTEM: fica de fora).
+    if !tem("--servico") {
+        let _ = config::Config::carregar();
+    }
+
     let codigo = if tem("--servico") {
         servico::rodar()
     } else if tem("--instalar-servico") {
-        resultado(servico::instalar(), "Serviço do Taskbar Z instalado e iniciado.")
+        resultado(servico::instalar(), i18n::tr("Serviço do Taskbar Z instalado e iniciado."))
     } else if tem("--remover-servico") {
-        resultado(servico::remover(), "Serviço do Taskbar Z removido.")
+        resultado(servico::remover(), i18n::tr("Serviço do Taskbar Z removido."))
     } else if tem("--config") {
         preferencias::rodar()
     } else if tem("--sair") {
@@ -85,7 +90,7 @@ fn main() {
 
 /// Desinstalacao (entrada em Aplicativos instalados, gravada pelo instalador).
 fn desinstalar() -> i32 {
-    if !win::sistema::confirmar("Desinstalar o Taskbar Z", "Remover o Taskbar Z deste computador? A barra do Windows volta ao normal.") {
+    if !win::sistema::confirmar(i18n::tr("Desinstalar o Taskbar Z"), i18n::tr("Remover o Taskbar Z deste computador? A barra do Windows volta ao normal.")) {
         return 1;
     }
     // Fecha o shell (restaura a barra do Windows).
@@ -126,7 +131,7 @@ fn desinstalar() -> i32 {
 fn resultado(r: Result<(), String>, ok: &str) -> i32 {
     let (titulo, texto, codigo) = match r {
         Ok(()) => ("Taskbar Z", ok.to_string(), 0),
-        Err(e) => ("Taskbar Z", format!("Não deu certo: {e}"), 1),
+        Err(e) => ("Taskbar Z", i18n::trf("Não deu certo: {}", &[&e]), 1),
     };
     win::sistema::confirmar(titulo, &texto);
     preferencias::avisar_shell();

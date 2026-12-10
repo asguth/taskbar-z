@@ -380,7 +380,7 @@ pub fn itens_bandeja() -> Vec<ItemBandeja> {
                 // A descricao do exe e estavel; a dica muda ("Steam - synchronizing"). So usa a dica
                 // quando o exe nao tem descricao.
                 let nome = if arquivo == "securityhealthsystray.exe" {
-                    "Segurança do Windows".to_string()
+                    crate::i18n::tr("Segurança do Windows").to_string()
                 } else if (desc.is_empty() || desc.to_lowercase().ends_with(".exe")) && !dica.is_empty() {
                     dica
                 } else {
