@@ -22,6 +22,7 @@
 <p align="center">
   <a href="https://github.com/asguth/taskbar-z/releases/latest"><b>⬇ Download for Windows 11</b></a> ·
   <a href="#features">Features</a> ·
+  <a href="#performance">Performance</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="https://github.com/asguth/taskbar-z/issues/new">Report a bug</a>
@@ -39,10 +40,6 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 - 🖥 **Multi-monitor first**: choose which displays get the bar and the dock, and give each dock its own windows.
 - 🌎 **English, Português and Español**, or follow the Windows display language.
 - 🔒 **Always reversible**: quit Taskbar Z and the Windows taskbar, cursor and File Explorer go back to factory defaults, even after a crash.
-
-<p align="center">
-  <img src="assets/readme/desktop.png" alt="Taskbar Z on Windows 11: glass menu bar, dock and a translucent File Explorer window" width="100%">
-</p>
 
 ## Features
 
@@ -85,6 +82,25 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 <p align="center">
   <img src="assets/readme/preferences.png" alt="Taskbar Z Preferences window in English with language, startup and Windows service settings" width="720">
 </p>
+
+## Performance
+
+Taskbar Z is a native Rust app. There's no Electron, no web view and no runtime to load: it draws its own glass with [tiny-skia](https://github.com/linebender/tiny-skia) and lets the Windows compositor (DWM) do the blur. When nothing is moving, it sleeps until Windows sends it a message. Animations run in step with the monitor's refresh rate and stop as soon as they end.
+
+Measured on version 0.2.0-beta with 3 monitors (2560×1080 + 1366×768 + 900×1440):
+
+| | Usage |
+|---|---|
+| CPU, idle (menu bar + dock on all 3 monitors) | **~0.04%** |
+| CPU while the bar and dock slide in and out | ~0.4% of the CPU (~5% of one core), only during the animation |
+| Drawing one frame | 0.3–2.7 ms |
+| Memory (private) | **~60 MB**, with the bar and dock on all 3 monitors |
+| Preferences window (only while open) | ~86 MB, 0.05% CPU |
+| Windows service (optional) | ~2 MB, 0% CPU |
+| File Explorer theme (DLL inside Explorer) | 0.27 MB; it only paints and does no work while idle |
+| Download | 9.4 MB installer (app 8.8 MB) |
+
+<sub>Test machine: AMD Ryzen 5 1600 (6 cores / 12 threads), 24 GB RAM, Windows 11. Memory grows with the number and resolution of monitors, since each bar and dock keeps its own image.</sub>
 
 ## Installation
 
