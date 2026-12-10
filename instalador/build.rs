@@ -18,8 +18,11 @@ fn main() {
     let mut r = winresource::WindowsResource::new();
     r.set_icon(&ico.to_string_lossy())
         .set("ProductName", "Taskbar Z")
-        .set("FileDescription", "Instalador do Taskbar Z")
-        .set("LegalCopyright", "GPL-3.0");
+        .set("CompanyName", "Projeto Taskbar Z (código aberto)")
+        .set("FileDescription", "Taskbar Z - instalador")
+        .set("OriginalFilename", "TaskbarZ-Setup.exe")
+        .set("LegalCopyright", "GPL-3.0-or-later")
+        .set("Comments", "Codigo-fonte: https://github.com/asguth/taskbar-z");
     if let Err(e) = r.compile() {
         println!("cargo:warning=recursos nao embutidos: {e}");
     }
