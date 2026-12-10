@@ -235,14 +235,14 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
         Item::Titulo(t) => {
             let h = 24.0 * s;
             if let Some(p) = ctx.pix.as_deref_mut() {
-                gfx::texto(p, Fonte::Seminegrito, fs, x + 10.0 * s, y + h / 2.0, e.texto(), &gfx::cortar(Fonte::Seminegrito, fs, t, w - 20.0 * s));
+                gfx::texto(p, Fonte::Seminegrito, fs, x + 10.0 * s, y + h / 2.0, e.texto(), &gfx::cortar(Fonte::Seminegrito, fs, crate::i18n::tr(t), w - 20.0 * s));
             }
             h
         }
         Item::Info(t) => {
             let h = 24.0 * s;
             if let Some(p) = ctx.pix.as_deref_mut() {
-                gfx::texto(p, Fonte::Normal, 12.0 * s, x + 10.0 * s, y + h / 2.0, e.texto2(), &gfx::cortar(Fonte::Normal, 12.0 * s, t, w - 20.0 * s));
+                gfx::texto(p, Fonte::Normal, 12.0 * s, x + 10.0 * s, y + h / 2.0, e.texto2(), &gfx::cortar(Fonte::Normal, 12.0 * s, crate::i18n::tr(t), w - 20.0 * s));
             }
             h
         }
@@ -283,7 +283,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                     }
                     tx += 24.0 * s;
                 }
-                gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, &gfx::cortar(Fonte::Normal, fs, txt, x + w - tx - 8.0 * s));
+                gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, &gfx::cortar(Fonte::Normal, fs, crate::i18n::tr(txt), x + w - tx - 8.0 * s));
             }
             h
         }
@@ -300,7 +300,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                     ic(p, i, 16.0 * s, tx + 8.0 * s, y + h / 2.0, e.texto());
                     tx += 26.0 * s;
                 }
-                gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, e.texto(), txt);
+                gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, e.texto(), crate::i18n::tr(txt));
                 ic(p, "caret-right", 12.0 * s, x + w - 14.0 * s, y + h / 2.0, e.texto2());
             }
             h
@@ -309,7 +309,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
             let mut yy = y;
             if let Some(t) = titulo {
                 if let Some(p) = ctx.pix.as_deref_mut() {
-                    gfx::texto(p, Fonte::Seminegrito, fs, x + 2.0 * s, yy + 10.0 * s, e.texto(), t);
+                    gfx::texto(p, Fonte::Seminegrito, fs, x + 2.0 * s, yy + 10.0 * s, e.texto(), crate::i18n::tr(t));
                 }
                 yy += 24.0 * s;
             }
@@ -368,11 +368,11 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                 let mw = x + w - tx - 6.0 * s;
                 match sub {
                     Some(sb) => {
-                        gfx::texto(p, Fonte::Seminegrito, 12.0 * s, tx, cy - 6.0 * s, e.texto(), &gfx::cortar(Fonte::Seminegrito, 12.0 * s, txt, mw));
-                        gfx::texto(p, Fonte::Normal, 10.5 * s, tx, cy + 7.0 * s, e.texto2(), &gfx::cortar(Fonte::Normal, 11.0 * s, sb, mw));
+                        gfx::texto(p, Fonte::Seminegrito, 12.0 * s, tx, cy - 6.0 * s, e.texto(), &gfx::cortar(Fonte::Seminegrito, 12.0 * s, crate::i18n::tr(txt), mw));
+                        gfx::texto(p, Fonte::Normal, 10.5 * s, tx, cy + 7.0 * s, e.texto2(), &gfx::cortar(Fonte::Normal, 11.0 * s, crate::i18n::tr(sb), mw));
                     }
                     None => {
-                        gfx::texto(p, Fonte::Normal, fs, tx, cy, e.texto(), &gfx::cortar(Fonte::Normal, fs, txt, mw));
+                        gfx::texto(p, Fonte::Normal, fs, tx, cy, e.texto(), &gfx::cortar(Fonte::Normal, fs, crate::i18n::tr(txt), mw));
                     }
                 }
             }
@@ -394,7 +394,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                 } else {
                     ic(p, icone, 18.0 * s, x + w / 2.0, cy - 8.0 * s, cor);
                 }
-                gfx::texto_centrado(p, Fonte::Seminegrito, 10.5 * s, x + w / 2.0, cy + 13.0 * s, cor, &gfx::cortar(Fonte::Seminegrito, 10.5 * s, txt, w - 8.0 * s));
+                gfx::texto_centrado(p, Fonte::Seminegrito, 10.5 * s, x + w / 2.0, cy + 13.0 * s, cor, &gfx::cortar(Fonte::Seminegrito, 10.5 * s, crate::i18n::tr(txt), w - 8.0 * s));
             }
             h
         }
@@ -517,7 +517,7 @@ fn calendario(ctx: &mut Ctx, ano: i32, mes: u32, hoje: (i32, u32, u32), x: f32, 
     if s_hoje {
         gfx::gota(p, r_mes, 8.0 * s, e, 0.5);
     }
-    gfx::texto(p, Fonte::Seminegrito, 15.0 * s, x + 8.0 * s, y + cab / 2.0, e.texto(), &format!("{} {}", MESES[(mes - 1) as usize], ano));
+    gfx::texto(p, Fonte::Seminegrito, 15.0 * s, x + 8.0 * s, y + cab / 2.0, e.texto(), &format!("{} {}", crate::i18n::tr(MESES[(mes - 1) as usize]), ano));
     for (r, sob, nome) in [(ant, s_ant, "caret-left"), (prox, s_prox, "caret-right")] {
         if sob {
             gfx::gota(p, r, bt / 2.0, e, 1.0);
@@ -525,7 +525,7 @@ fn calendario(ctx: &mut Ctx, ano: i32, mes: u32, hoje: (i32, u32, u32), x: f32, 
         ic(p, nome, 15.0 * s, r.left() + bt / 2.0, r.top() + bt / 2.0, e.texto());
     }
     let yd = y + cab + 8.0 * s;
-    for (i, d) in ["D", "S", "T", "Q", "Q", "S", "S"].iter().enumerate() {
+    for (i, d) in crate::i18n::iniciais_semana().iter().enumerate() {
         gfx::texto_centrado(p, Fonte::Seminegrito, 11.0 * s, x + cel * (i as f32 + 0.5), yd, e.texto2(), d);
     }
     let y0 = y + cab + 24.0 * s;

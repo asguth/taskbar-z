@@ -112,7 +112,7 @@ impl Previa {
                 self.sup.pix.fill_path(&c, &p, tiny_skia::FillRule::Winding, Transform::identity(), None);
             }
             if unsafe { IsIconic(j as HWND) } != 0 {
-                gfx::texto_centrado(&mut self.sup.pix, Fonte::Normal, 11.0 * k, r.left() + r.width() / 2.0, r.top() + r.height() / 2.0, e.texto2(), "Minimizada");
+                gfx::texto_centrado(&mut self.sup.pix, Fonte::Normal, 11.0 * k, r.left() + r.width() / 2.0, r.top() + r.height() / 2.0, e.texto2(), crate::i18n::tr("Minimizada"));
             }
         }
         let forma = (painel.left() as i32, painel.top() as i32, painel.width() as i32, painel.height() as i32, raio as i32);

@@ -11,7 +11,8 @@ use eframe::egui::{
     Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, UiBuilder, Vec2, pos2, vec2,
 };
 
-use crate::config::{Comportamento, Config, EfeitoExplorer, EstiloBarra, Fixado, Lado, Monitores, Tema};
+use crate::config::{Comportamento, Config, EfeitoExplorer, EstiloBarra, Fixado, Lado, MaterialExplorer, Monitores, Tema};
+use crate::i18n::{tr, trf, Idioma};
 use crate::{atualizacao, logo, mouse_hider, servico, win};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +69,10 @@ struct Prefs {
     quadros: u32,
     /// Data do config.json que esta janela conhece (para ver o que o shell gravou).
     cfg_mod: Option<std::time::SystemTime>,
+    /// Passo do tutorial aberto (None = fechado).
+    tutorial: Option<usize>,
+    /// Nome digitado para salvar o material personalizado do Explorer.
+    nome_material: String,
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -122,6 +127,7 @@ pub fn rodar() -> i32 {
             }
             preparar(&cc.egui_ctx);
             let cfg = Config::carregar();
+            let cfg_tutorial = cfg.tutorial_visto;
             Ok(Box::new(Prefs {
                 salvo: cfg.clone(),
                 cfg,
@@ -150,6 +156,8 @@ pub fn rodar() -> i32 {
                 tam_janela: (0, 0),
                 quadros: 0,
                 cfg_mod: crate::config::modificado(),
+                tutorial: if cfg_tutorial { None } else { Some(0) },
+                nome_material: String::new(),
             }))
         }),
     );
@@ -278,7 +286,7 @@ const FRACO: Color32 = Color32::from_gray(160);
 fn cartao<R>(ui: &mut egui::Ui, titulo: &str, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
     if !titulo.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new(titulo).size(11.5).color(FRACO).family(forte()));
+        ui.label(RichText::new(tr(titulo)).size(11.5).color(FRACO).family(forte()));
     }
     let r = Frame::new()
         .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 14))
@@ -336,9 +344,9 @@ fn linha<R>(ui: &mut egui::Ui, rotulo: &str, dica: &str, controle: impl FnOnce(&
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(if dica.is_empty() { 4.0 } else { 0.0 });
-            ui.label(RichText::new(rotulo).color(TEXTO));
+            ui.label(RichText::new(tr(rotulo)).color(TEXTO));
             if !dica.is_empty() {
-                ui.label(RichText::new(dica).size(11.0).color(FRACO));
+                ui.label(RichText::new(tr(dica)).size(11.0).color(FRACO));
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), controle).inner
@@ -350,11 +358,65 @@ fn chave(ui: &mut egui::Ui, rotulo: &str, dica: &str, v: &mut bool) {
     linha(ui, rotulo, dica, |ui| interruptor(ui, v));
 }
 
+/// Quadradinho colorido com o glifo branco (o mesmo da barra lateral), 24 x 24 raio 8.
+fn ladrilho(ui: &mut egui::Ui, glifo: Option<egui::TextureId>, cor: [u8; 3]) {
+    let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+    ui.painter().rect_filled(r, CornerRadius::same(8), rgb(cor));
+    if let Some(id) = glifo {
+        ui.painter().image(id, Rect::from_center_size(r.center(), vec2(14.0, 14.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+}
+
+/// Linha de interruptor com o icone na frente do titulo.
+fn chave_icone(ui: &mut egui::Ui, glifo: Option<egui::TextureId>, cor: [u8; 3], rotulo: &str, dica: &str, v: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        ladrilho(ui, glifo, cor);
+        ui.add_space(2.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(if dica.is_empty() { 6.0 } else { 0.0 });
+            ui.label(RichText::new(tr(rotulo)).color(TEXTO));
+            if !dica.is_empty() {
+                ui.label(RichText::new(tr(dica)).size(11.0).color(FRACO));
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| interruptor(ui, v));
+    });
+}
+
+/// Capsula de status: bolinha colorida + texto (ex. "Rodando").
+fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32) {
+    let fonte = FontId::proportional(11.5);
+    let larg = ui.fonts_mut(|f| f.layout_no_wrap(tr(txt).to_string(), fonte.clone(), TEXTO).size().x) + 32.0;
+    let (r, _) = ui.allocate_exact_size(vec2(larg, 24.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(r, CornerRadius::same(12), cor.gamma_multiply(0.18));
+    p.rect_stroke(r, CornerRadius::same(12), Stroke::new(1.0, cor.gamma_multiply(0.45)), StrokeKind::Inside);
+    let c = pos2(r.left() + 12.0, r.center().y);
+    p.circle_filled(c, 6.0, cor.gamma_multiply(0.25));
+    p.circle_filled(c, 3.5, cor);
+    p.text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, tr(txt), fonte, TEXTO);
+}
+
+/// Pede para o shell mostrar a dock (true) ou a barra (false) por uns segundos: a previa ao
+/// vivo do que esta sendo mexido aqui, mesmo com o auto-ocultar ligado.
+fn previa_no_shell(dock: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let h = FindWindowW(win::wide(crate::shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null());
+        if !h.is_null() {
+            let m = RegisterWindowMessageW(win::wide(crate::shell::MSG_PREVIA).as_ptr());
+            PostMessageW(h, m, if dock { 1 } else { 2 }, 0);
+        }
+    }
+}
+
 fn segmentado<T: PartialEq + Copy>(ui: &mut egui::Ui, v: &mut T, opcoes: &[(T, &str)]) {
     // Trilho de 32 com raio 16 e a opcao escolhida numa pilula de 24 com raio 12: a folga de
     // 4 px e igual em volta e as duas curvas sao concentricas (16 - 4 = 12).
     let fonte = FontId::proportional(12.0);
-    let larguras: Vec<f32> = opcoes.iter().map(|(_, t)| (ui.fonts_mut(|f| f.layout_no_wrap(t.to_string(), fonte.clone(), TEXTO).size().x) / 8.0).ceil() * 8.0 + 16.0).collect();
+    let larguras: Vec<f32> = opcoes.iter().map(|(_, t)| (ui.fonts_mut(|f| f.layout_no_wrap(tr(t).to_string(), fonte.clone(), TEXTO).size().x) / 8.0).ceil() * 8.0 + 16.0).collect();
     let total: f32 = larguras.iter().sum::<f32>() + 8.0 + 4.0 * (larguras.len().saturating_sub(1)) as f32;
     let (rect, _) = ui.allocate_exact_size(vec2(total, 32.0), Sense::hover());
     let p = ui.painter().clone();
@@ -373,7 +435,7 @@ fn segmentado<T: PartialEq + Copy>(ui: &mut egui::Ui, v: &mut T, opcoes: &[(T, &
         } else if resp.hovered() {
             p.rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(255, 255, 255, 18));
         }
-        p.text(r.center(), egui::Align2::CENTER_CENTER, *txt, fonte.clone(), if *v == *valor { Color32::WHITE } else { FRACO });
+        p.text(r.center(), egui::Align2::CENTER_CENTER, tr(txt), fonte.clone(), if *v == *valor { Color32::WHITE } else { FRACO });
         x += larguras[i] + 4.0;
     }
 }
@@ -426,7 +488,7 @@ fn deslizante_u(ui: &mut egui::Ui, rotulo: &str, v: &mut u32, faixa: std::ops::R
     });
 }
 fn botao(ui: &mut egui::Ui, txt: &str, primario: bool) -> egui::Response {
-    let b = egui::Button::new(RichText::new(txt).color(Color32::WHITE)).corner_radius(CornerRadius::same(12)).min_size(vec2(0.0, 24.0));
+    let b = egui::Button::new(RichText::new(tr(txt)).color(Color32::WHITE)).corner_radius(CornerRadius::same(12)).min_size(vec2(0.0, 24.0));
     let b = if primario { b.fill(Color32::from_rgb(0x0A, 0x84, 0xFF)) } else { b.fill(Color32::from_rgba_unmultiplied(255, 255, 255, 26)) };
     ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -460,7 +522,8 @@ impl Prefs {
     }
 
     fn avisar(&mut self, txt: impl Into<String>) {
-        self.mensagem = Some((txt.into(), Instant::now()));
+        let t: String = txt.into();
+        self.mensagem = Some((tr(&t).to_string(), Instant::now()));
     }
 
     /// Icone da Phosphor (branco) como textura do egui.
@@ -523,8 +586,8 @@ impl Prefs {
             ui.add(egui::Image::new((id, vec2(32.0, 32.0))));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("Taskbar Z").family(forte()).size(14.0).color(TEXTO));
-                ui.label(RichText::new(format!("versão {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(FRACO));
+                ui.label(RichText::new(tr("Taskbar Z")).family(forte()).size(14.0).color(TEXTO));
+                ui.label(RichText::new(trf("versão {}", &[&env!("CARGO_PKG_VERSION")])).size(11.0).color(FRACO));
             });
         });
         ui.add_space(8.0);
@@ -539,7 +602,7 @@ impl Prefs {
                 let txt = if pg == Pagina::Fixados { "Dock" } else { "Extras" };
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
-                    ui.label(RichText::new(txt).size(11.0).color(FRACO));
+                    ui.label(RichText::new(tr(txt)).size(11.0).color(FRACO));
                 });
             }
             let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
@@ -555,7 +618,7 @@ impl Prefs {
             if let Some(id) = self.glifo(ui.ctx(), glifo) {
                 ui.painter().image(id, Rect::from_center_size(ic.center(), vec2(13.0, 13.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
-            p.text(pos2(ic.right() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, nome, FontId::proportional(13.0), TEXTO);
+            p.text(pos2(ic.right() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, tr(nome), FontId::proportional(13.0), TEXTO);
             if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.pagina = pg;
             }
@@ -563,6 +626,15 @@ impl Prefs {
     }
 
     fn pagina_geral(&mut self, ui: &mut egui::Ui) {
+        cartao(ui, "Idioma", |ui| {
+            let antes = self.cfg.idioma;
+            linha(ui, "Idioma da interface", "\"Seguir o Windows\" usa o idioma de exibição do sistema", |ui| {
+                segmentado(ui, &mut self.cfg.idioma, &[(Idioma::Sistema, "Seguir o Windows"), (Idioma::Portugues, "Português"), (Idioma::Ingles, "English"), (Idioma::Espanhol, "Español")]);
+            });
+            if self.cfg.idioma != antes {
+                crate::i18n::definir(self.cfg.idioma);
+            }
+        });
         cartao(ui, "Inicialização", |ui| {
             let mut a = self.autostart;
             chave(ui, "Abrir com o Windows", "Entrada em HKCU\\…\\Run, só para o seu usuário", &mut a);
@@ -570,42 +642,52 @@ impl Prefs {
                 win::sistema::definir_autostart(a);
                 self.autostart = win::sistema::autostart();
             }
+            chave(ui, "Iniciar minimizado", "Ao abrir, fica só a barra e a dock, sem esta janela", &mut self.cfg.iniciar_minimizado);
         });
-        cartao(ui, "Serviço do Windows", |ui| {
-            let estado = self.servico.clone();
-            linha(ui, "Iniciar como serviço", "Um serviço reabre o Taskbar Z a cada logon e se ele fechar por erro. Pede administrador.", |ui| {
-                match &estado {
-                    Some(_) => {
-                        if botao(ui, "Remover serviço", false).clicked() {
-                            if let Ok(exe) = std::env::current_exe() {
-                                win::abrir_admin(&exe.to_string_lossy(), "--remover-servico");
-                            }
-                            self.avisar("Confirme o pedido de administrador para remover o serviço.");
-                        }
-                    }
-                    None => {
-                        if botao(ui, "Instalar serviço", true).clicked() {
-                            if let Ok(exe) = std::env::current_exe() {
-                                win::abrir_admin(&exe.to_string_lossy(), "--instalar-servico");
-                            }
-                            self.avisar("Confirme o pedido de administrador para instalar o serviço.");
-                        }
-                    }
-                }
-            });
-            ui.label(RichText::new(match &estado {
-                Some(s) => format!("Status: instalado · {s}"),
-                None => "Status: não instalado".into(),
-            }).size(12.0).color(FRACO));
-            if estado.is_some() && self.autostart {
-                ui.label(RichText::new("Dica: com o serviço instalado, \"Abrir com o Windows\" pode ficar desligado.").size(12.0).color(FRACO));
-            }
-        });
+        self.cartao_servico(ui);
         cartao(ui, "Barra de tarefas do Windows", |ui| {
             chave(ui, "Ocultar a barra do Windows", "Restaurada ao sair do Taskbar Z (até depois de um crash)", &mut self.cfg.ocultar_barra_windows);
         });
+        let mut importar = None;
+        cartao(ui, "Backup das personalizações", |ui| {
+            ui.label(RichText::new(tr("Suas personalizações ficam em %AppData%\\TaskbarZ, fora da pasta do programa: atualizações não as apagam. Antes de cada versão nova gravar a configuração, uma cópia da anterior é guardada em backups.")).size(12.0).color(FRACO));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if botao(ui, "Exportar…", true).clicked()
+                    && let Some(a) = rfd::FileDialog::new().set_file_name("TaskbarZ-personalizacoes.json").add_filter(tr("Configuração do Taskbar Z"), &["json"]).save_file()
+                {
+                    match self.cfg.exportar(&a) {
+                        Ok(()) => self.avisar("Personalizações exportadas."),
+                        Err(e) => self.avisar(trf("Não deu para exportar: {}", &[&e])),
+                    }
+                }
+                if botao(ui, "Importar…", false).clicked()
+                    && let Some(a) = rfd::FileDialog::new().add_filter(tr("Configuração do Taskbar Z"), &["json"]).pick_file()
+                {
+                    importar = Some(a);
+                }
+                if botao(ui, "Abrir backups", false).clicked() {
+                    let pasta = crate::config::pasta().join("backups");
+                    let _ = std::fs::create_dir_all(&pasta);
+                    win::abrir(&pasta.to_string_lossy());
+                }
+            });
+        });
+        if let Some(a) = importar {
+            match Config::de_arquivo(&a) {
+                Ok(c) => {
+                    crate::config::guardar_backup(&serde_json::to_string_pretty(&self.cfg).unwrap_or_default(), "antes-de-importar");
+                    self.cfg = Config { tutorial_visto: true, ..c };
+                    self.avisar("Personalizações importadas e aplicadas.");
+                }
+                Err(e) => self.avisar(trf("Não deu para importar: {}", &[&e])),
+            }
+        }
         cartao(ui, "Taskbar Z", |ui| {
             ui.horizontal(|ui| {
+                if botao(ui, "Mostrar tutorial", false).clicked() {
+                    self.tutorial = Some(0);
+                }
                 if botao(ui, "Reiniciar o Taskbar Z", false).clicked()
                     && let Ok(exe) = std::env::current_exe()
                 {
@@ -616,10 +698,80 @@ impl Prefs {
                 }
                 if botao(ui, "Restaurar padrões", false).clicked() {
                     let fixados = self.cfg.fixados.clone();
-                    self.cfg = Config { fixados, ..Config::default() };
+                    let materiais = self.cfg.materiais_explorer.clone();
+                    self.cfg = Config { fixados, materiais_explorer: materiais, tutorial_visto: true, ..Config::default() };
                 }
             });
         });
+    }
+
+    /// O servico num cartao proprio: icone, estado numa capsula colorida, o que ele faz em
+    /// tres pontos e um botao so.
+    fn cartao_servico(&mut self, ui: &mut egui::Ui) {
+        let estado = self.servico.clone();
+        let glifo = self.glifo(ui.ctx(), "arrows-clockwise");
+        let mut acao: Option<&str> = None;
+        cartao(ui, "Serviço do Windows", |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgb(0x30, 0xB0, 0xC7));
+                vidro_capsula(p, r, 12);
+                if let Some(id) = glifo {
+                    p.image(id, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new(tr("Iniciar como serviço")).family(forte()).size(14.0).color(TEXTO));
+                    match &estado {
+                        Some(s) => {
+                            let cor = if s == "Rodando" { Color32::from_rgb(0x34, 0xC7, 0x59) } else { Color32::from_rgb(0xFF, 0x9F, 0x0A) };
+                            capsula_status(ui, &trf("Instalado · {}", &[&tr(s)]), cor);
+                        }
+                        None => capsula_status(ui, "Não instalado", Color32::from_gray(150)),
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &estado {
+                    Some(_) => {
+                        if botao(ui, "Remover serviço", false).clicked() {
+                            acao = Some("--remover-servico");
+                        }
+                    }
+                    None => {
+                        if botao(ui, "Instalar serviço", true).clicked() {
+                            acao = Some("--instalar-servico");
+                        }
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for txt in [
+                "Reabre o Taskbar Z a cada logon, antes da área de trabalho aparecer",
+                "Se ele fechar por erro, volta sozinho em segundos",
+                "Instalar ou remover pede administrador uma vez",
+            ] {
+                ui.horizontal(|ui| {
+                    // Marcador: bolinha de 6 px na cor do icone, centrada na linha.
+                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 3.0, Color32::from_rgb(0x30, 0xB0, 0xC7));
+                    ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
+                });
+            }
+            if estado.is_some() && self.autostart {
+                ui.add_space(2.0);
+                ui.label(RichText::new(tr("Com o serviço instalado, \"Abrir com o Windows\" pode ficar desligado.")).size(11.5).color(FRACO));
+            }
+            ui.add_space(4.0);
+        });
+        if let Some(arg) = acao {
+            if let Ok(exe) = std::env::current_exe() {
+                win::abrir_admin(&exe.to_string_lossy(), arg);
+            }
+            self.avisar("Confirme o pedido de administrador do Windows.");
+        }
     }
 
     fn previa_tema(ui: &mut egui::Ui, largura: f32, escuro: Option<bool>, ativo: bool, txt: &str) -> bool {
@@ -644,7 +796,7 @@ impl Prefs {
         if ativo {
             p.rect_stroke(tela.expand(4.0), CornerRadius::same(8), Stroke::new(2.5, Color32::from_rgb(0x0A, 0x84, 0xFF)), StrokeKind::Outside);
         }
-        p.text(pos2(rect.center().x, rect.bottom() - 12.0), egui::Align2::CENTER_CENTER, txt, FontId::proportional(12.0), if ativo { Color32::WHITE } else { FRACO });
+        p.text(pos2(rect.center().x, rect.bottom() - 12.0), egui::Align2::CENTER_CENTER, tr(txt), FontId::proportional(12.0), if ativo { Color32::WHITE } else { FRACO });
         r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
@@ -690,6 +842,12 @@ impl Prefs {
     }
 
     fn pagina_barra(&mut self, ui: &mut egui::Ui) {
+        let antes = self.cfg.barra.clone();
+        let mut glifos = HashMap::new();
+        for n in ["network", "monitor", "battery-high", "speaker-high", "triangulo-baixo", "keyboard", "cursor", "sliders-horizontal"] {
+            glifos.insert(n, self.glifo(ui.ctx(), n));
+        }
+        let g = |n: &str| glifos.get(n).copied().flatten();
         let b = &mut self.cfg.barra;
         cartao(ui, "Barra de menus", |ui| {
             chave(ui, "Mostrar a barra de menus", "", &mut b.ativa);
@@ -705,14 +863,14 @@ impl Prefs {
             chave(ui, "Usar o menu nativo quando existir", "Apps Win32 clássicos (Bloco de Notas antigo, MMC…) mostram os menus reais", &mut b.menus_nativos);
         });
         cartao(ui, "Ícones de status", |ui| {
-            chave(ui, "Rede", "", &mut b.item_rede);
-            chave(ui, "Monitores e brilho", "", &mut b.item_monitor);
-            chave(ui, "Energia", "", &mut b.item_energia);
-            chave(ui, "Som", "Role a roda do mouse sobre o ícone para mudar o volume", &mut b.item_volume);
-            chave(ui, "Área de notificação (bandeja)", "", &mut b.item_bandeja);
-            chave(ui, "Idioma do teclado", "", &mut b.item_teclado);
-            chave(ui, "Mouse Hider", "", &mut b.item_mouse_hider);
-            chave(ui, "Central de Controle", "", &mut b.item_central);
+            chave_icone(ui, g("network"), [0x0A, 0x84, 0xFF], "Rede", "", &mut b.item_rede);
+            chave_icone(ui, g("monitor"), [0x7D, 0x4C, 0xFF], "Monitores e brilho", "", &mut b.item_monitor);
+            chave_icone(ui, g("battery-high"), [0x34, 0xC7, 0x59], "Energia", "", &mut b.item_energia);
+            chave_icone(ui, g("speaker-high"), [0xFF, 0x37, 0x5F], "Som", "Role a roda do mouse sobre o ícone para mudar o volume", &mut b.item_volume);
+            chave_icone(ui, g("triangulo-baixo"), [0x8E, 0x8E, 0x93], "Área de notificação (bandeja)", "", &mut b.item_bandeja);
+            chave_icone(ui, g("keyboard"), [0x5E, 0x5C, 0xE6], "Idioma do teclado", "", &mut b.item_teclado);
+            chave_icone(ui, g("cursor"), [0x0E, 0x7C, 0x70], "Mouse Hider", "", &mut b.item_mouse_hider);
+            chave_icone(ui, g("sliders-horizontal"), [0xFF, 0x9F, 0x0A], "Central de Controle", "", &mut b.item_central);
         });
         cartao(ui, "Relógio", |ui| {
             chave(ui, "24 horas", "", &mut b.relogio_24h);
@@ -720,9 +878,22 @@ impl Prefs {
             chave(ui, "Mostrar data", "", &mut b.relogio_data);
             chave(ui, "Mostrar dia da semana", "", &mut b.relogio_dia_semana);
         });
+        // Mexeu em algo da barra: ela aparece (mesmo em auto-ocultar) para ver o resultado.
+        if self.cfg.barra != antes {
+            previa_no_shell(false);
+        }
     }
 
     fn pagina_dock(&mut self, ui: &mut egui::Ui) {
+        let antes = self.cfg.dock.clone();
+        self.pagina_dock_conteudo(ui);
+        // Mexendo nos sliders (tamanho, lupa, espaco...): a dock aparece e acompanha ao vivo.
+        if self.cfg.dock != antes {
+            previa_no_shell(true);
+        }
+    }
+
+    fn pagina_dock_conteudo(&mut self, ui: &mut egui::Ui) {
         let d = &mut self.cfg.dock;
         cartao(ui, "Dock", |ui| {
             chave(ui, "Mostrar a dock", "", &mut d.ativa);
@@ -757,11 +928,11 @@ impl Prefs {
     }
 
     fn pagina_fixados(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Arraste arquivos do Explorer direto para a dock para fixar. Separadores: clique direito na própria dock. Aqui você reordena e remove.").color(FRACO));
+        ui.label(RichText::new(tr("Arraste arquivos do Explorer direto para a dock para fixar. Separadores: clique direito na própria dock. Aqui você reordena e remove.")).color(FRACO));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if botao(ui, "Adicionar app…", true).clicked()
-                && let Some(arqs) = rfd::FileDialog::new().add_filter("Apps e atalhos", &["exe", "lnk", "url", "bat", "cmd"]).add_filter("Tudo", &["*"]).pick_files()
+                && let Some(arqs) = rfd::FileDialog::new().add_filter(tr("Apps e atalhos"), &["exe", "lnk", "url", "bat", "cmd"]).add_filter(tr("Tudo"), &["*"]).pick_files()
             {
                 for a in arqs {
                     let c = a.to_string_lossy().to_string();
@@ -778,13 +949,13 @@ impl Prefs {
         let lista = self.cfg.fixados.clone();
         cartao(ui, "", |ui| {
             if lista.is_empty() {
-                ui.label(RichText::new("Nenhum app fixado.").color(FRACO));
+                ui.label(RichText::new(tr("Nenhum app fixado.")).color(FRACO));
             }
             for (i, f) in lista.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.set_min_height(40.0);
                     if f.separador {
-                        ui.label(RichText::new("———  separador  ———").color(FRACO));
+                        ui.label(RichText::new(tr("———  separador  ———")).color(FRACO));
                     } else {
                         match self.icone(ui.ctx(), &f.caminho) {
                             Some(t) => {
@@ -828,7 +999,7 @@ impl Prefs {
     /// Como em Configuracoes > Tela do Windows: os monitores na posicao real, numerados, e o
     /// selecionado em azul. As opcoes valem para o monitor escolhido.
     fn pagina_monitores(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Selecione um monitor para escolher se ele mostra a barra de menus e a dock.").color(FRACO));
+        ui.label(RichText::new(tr("Selecione um monitor para escolher se ele mostra a barra de menus e a dock.")).color(FRACO));
         ui.add_space(6.0);
         let n = self.monitores.len();
         if n == 0 {
@@ -869,8 +1040,8 @@ impl Prefs {
         ui.add_space(8.0);
         let m = &self.monitores[self.mon_sel];
         let nome = m.nome.clone();
-        let titulo = format!("{}{}", m.amigavel, if m.principal { "  ·  monitor principal" } else { "" });
-        let info = format!("{} × {}  ·  escala {:.0}%  ·  {}", m.tamanho.0, m.tamanho.1, m.escala * 100.0, m.nome.trim_start_matches("\\\\.\\"));
+        let titulo = format!("{}{}", m.amigavel, if m.principal { tr("  ·  monitor principal") } else { "" });
+        let info = format!("{} × {}  ·  {} {:.0}%  ·  {}", m.tamanho.0, m.tamanho.1, tr("escala"), m.escala * 100.0, m.nome.trim_start_matches("\\\\.\\"));
         let vis_barra = self.monitores_visiveis(self.cfg.barra.monitores);
         let vis_dock = self.monitores_visiveis(self.cfg.dock.monitores);
         let principal = m.principal;
@@ -911,7 +1082,7 @@ impl Prefs {
     }
 
     fn pagina_mouse(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Esconde o cursor depois de alguns segundos sem uso e o traz de volta no primeiro movimento.").color(FRACO));
+        ui.label(RichText::new(tr("Esconde o cursor depois de alguns segundos sem uso e o traz de volta no primeiro movimento.")).color(FRACO));
         let m = &mut self.cfg.mouse_hider;
         cartao(ui, "Mouse Hider", |ui| {
             chave(ui, "Esconder o cursor parado", "", &mut m.ativo);
@@ -933,7 +1104,7 @@ impl Prefs {
                 ("Esconde em", format!("{:.1} s", restante / 1000.0))
             };
             ui.horizontal(|ui| {
-                ui.label(RichText::new(rotulo).size(12.0).color(FRACO));
+                ui.label(RichText::new(tr(rotulo)).size(12.0).color(FRACO));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(valor).family(forte()).size(12.0).color(TEXTO));
                 });
@@ -977,29 +1148,99 @@ impl Prefs {
         }
     }
 
-    /// Tema proprio do Explorer (sem Windhawk), no estilo do Translucent Explorer11 do
-    /// Windows 11 File Explorer Styling Guide: acrilico atras da janela, escuro, cantos e aro.
+    /// Tema Liquid Glass proprio do Explorer (sem Windhawk): acrilico atras da janela, escuro,
+    /// cantos e aro.
     fn pagina_explorer(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Tema Liquid Glass do Taskbar Z para o Explorador de Arquivos, no estilo do Translucent Explorer11. Aplicado em todas as janelas do Explorer enquanto o Taskbar Z estiver aberto; desligando, elas voltam ao normal.").color(FRACO));
+        ui.label(RichText::new(tr("Tema Liquid Glass do Taskbar Z para o Explorador de Arquivos. Aplicado em todas as janelas do Explorer enquanto o Taskbar Z estiver aberto; desligando, elas voltam ao normal.")).color(FRACO));
         let t = &mut self.cfg.explorer;
         cartao(ui, "Tema", |ui| {
             chave(ui, "Liquid Glass no Explorer", "Fundo translúcido do Windows atrás da janela inteira", &mut t.ativo);
             linha(ui, "Material", "Acrílico desfoca o que está atrás; Mica usa a cor do papel de parede", |ui| {
-                segmentado(ui, &mut t.efeito, &[(EfeitoExplorer::Acrilico, "Acrílico"), (EfeitoExplorer::Mica, "Mica"), (EfeitoExplorer::MicaAlt, "Mica Alt")]);
+                segmentado(ui, &mut t.efeito, &[(EfeitoExplorer::Acrilico, "Acrílico"), (EfeitoExplorer::Mica, "Mica"), (EfeitoExplorer::MicaAlt, "Mica Alt"), (EfeitoExplorer::Personalizado, "Personalizado")]);
             });
             chave(ui, "Modo escuro", "Barra de título e controles escuros", &mut t.escuro);
             chave(ui, "Cantos arredondados", "Desligado usa o canto pequeno do Windows 11", &mut t.cantos_redondos);
             chave(ui, "Aro de vidro", "Borda fina neutra no lugar da cor de destaque do Windows", &mut t.borda_vidro);
         });
+        if t.efeito == EfeitoExplorer::Personalizado {
+            let materiais = &mut self.cfg.materiais_explorer;
+            let nome = &mut self.nome_material;
+            let mut aviso = None;
+            cartao(ui, "Material personalizado", |ui| {
+                linha(ui, "Cor do material", "Misturada ao acrílico em toda a janela", |ui| {
+                    ui.color_edit_button_srgb(&mut t.material_cor);
+                });
+                deslizante_u(ui, "Força da cor", &mut t.material_opacidade, 0..=90, " %");
+                // Amostra: o vidro com a cor por cima.
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgb(40, 60, 90));
+                for k in 0..6 {
+                    let x = r.left() + r.width() * (k as f32 + 0.5) / 6.0;
+                    p.circle_filled(pos2(x, r.center().y), 10.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30));
+                }
+                let a = (t.material_opacidade.min(100) * 255 / 100) as u8;
+                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(t.material_cor[0], t.material_cor[1], t.material_cor[2], a));
+                vidro_capsula(p, r, 12);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(nome).hint_text(tr("Nome do material")).desired_width(180.0));
+                    if botao(ui, "Salvar material", true).clicked() {
+                        let n = if nome.trim().is_empty() { trf("Material {}", &[&(materiais.len() + 1)]) } else { nome.trim().to_string() };
+                        materiais.retain(|m| m.nome != n);
+                        materiais.push(MaterialExplorer { nome: n.clone(), cor: t.material_cor, opacidade: t.material_opacidade });
+                        nome.clear();
+                        aviso = Some(trf("Material \"{}\" salvo.", &[&n]));
+                    }
+                });
+                if !materiais.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("Salvos (clique para usar)")).size(11.5).color(FRACO));
+                    let mut remover = None;
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, m) in materiais.iter().enumerate() {
+                            let ativo = m.cor == t.material_cor && m.opacidade == t.material_opacidade;
+                            let fonte = FontId::proportional(12.0);
+                            let larg = ui.fonts_mut(|f| f.layout_no_wrap(m.nome.clone(), fonte.clone(), TEXTO).size().x) + 56.0;
+                            let (r, resp) = ui.allocate_exact_size(vec2(larg, 32.0), Sense::click());
+                            let p = ui.painter();
+                            p.rect_filled(r, CornerRadius::same(16), Color32::from_rgba_unmultiplied(255, 255, 255, if resp.hovered() { 30 } else { 16 }));
+                            p.rect_stroke(r, CornerRadius::same(16), Stroke::new(if ativo { 2.0 } else { 1.0 }, if ativo { Color32::from_rgb(0x0A, 0x84, 0xFF) } else { Color32::from_white_alpha(40) }), StrokeKind::Inside);
+                            // Bolinha com a cor (raio 8 dentro da pilula de 16: folga de 8).
+                            let c = pos2(r.left() + 16.0, r.center().y);
+                            p.circle_filled(c, 8.0, Color32::from_rgb(m.cor[0], m.cor[1], m.cor[2]));
+                            p.circle_stroke(c, 8.0, Stroke::new(1.0, Color32::from_white_alpha(70)));
+                            p.text(pos2(r.left() + 30.0, r.center().y), egui::Align2::LEFT_CENTER, &m.nome, fonte, TEXTO);
+                            let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(16.0, 16.0));
+                            let rx = ui.interact(x, ui.id().with(("rm-material", i)), Sense::click());
+                            p.text(x.center(), egui::Align2::CENTER_CENTER, "×", FontId::proportional(14.0), if rx.hovered() { TEXTO } else { FRACO });
+                            if rx.clicked() {
+                                remover = Some(i);
+                            } else if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                t.material_cor = m.cor;
+                                t.material_opacidade = m.opacidade;
+                            }
+                        }
+                    });
+                    if let Some(i) = remover {
+                        materiais.remove(i);
+                    }
+                }
+            });
+            if let Some(a) = aviso {
+                self.avisar(a);
+            }
+        }
+        let t = &mut self.cfg.explorer;
         cartao(ui, "Personalização", |ui| {
             chave(ui, "Barras transparentes", "Abas, endereço, faixa de comandos, Início, Galeria e detalhes sem fundo", &mut t.barras_transparentes);
             chave(ui, "Cabeçalho das colunas em vidro", "Nome, Data de modificação, Tipo… sem a faixa preta", &mut t.cabecalho_vidro);
             chave(ui, "Sem divisória escura", "Some a faixa preta entre a lateral e a lista", &mut t.divisoria_oculta);
-            chave(ui, "Seleção em pílula na lateral", "Hover e item escolhido em pílula translúcida", &mut t.pilula_lateral);
+            chave(ui, "Seleção em pílula", "Hover e item escolhido em pílula de vidro com aro, na lateral e na lista", &mut t.pilula_lateral);
             deslizante_u(ui, "Intensidade da seleção", &mut t.intensidade_selecao, 25..=300, " %");
             chave(ui, "Vidro mesmo sem foco", "A janela não fica cinza sólida quando outra está na frente", &mut t.vidro_sem_foco);
         });
-        ui.label(RichText::new("Algumas mudanças valem para as janelas abertas a partir de agora.").size(12.0).color(FRACO));
+        ui.label(RichText::new(tr("Algumas mudanças valem para as janelas abertas a partir de agora.")).size(12.0).color(FRACO));
     }
 
     fn pagina_sobre(&mut self, ui: &mut egui::Ui) {
@@ -1008,10 +1249,10 @@ impl Prefs {
             let id = self.logo(ui.ctx());
             ui.add(egui::Image::new((id, vec2(128.0, 128.0))));
             ui.add_space(6.0);
-            ui.label(RichText::new("Taskbar Z").family(forte()).size(26.0).color(TEXTO));
-            ui.label(RichText::new(format!("Versão {}", env!("CARGO_PKG_VERSION"))).color(FRACO));
+            ui.label(RichText::new(tr("Taskbar Z")).family(forte()).size(26.0).color(TEXTO));
+            ui.label(RichText::new(trf("Versão {}", &[&env!("CARGO_PKG_VERSION")])).color(FRACO));
             ui.add_space(10.0);
-            ui.label(RichText::new("Barra de menus + dock em Liquid Glass para Windows, feita em Rust.").color(TEXTO));
+            ui.label(RichText::new(tr("Barra de menus + dock em Liquid Glass para Windows, feita em Rust.")).color(TEXTO));
             ui.add_space(14.0);
         });
         cartao(ui, "Atualizações", |ui| {
@@ -1020,7 +1261,7 @@ impl Prefs {
             let ocupado = matches!(estado, atualizacao::Estado::Verificando | atualizacao::Estado::Baixando(_));
             linha(ui, "Versão instalada", &format!("Taskbar Z {}", atualizacao::VERSAO), |ui| match &estado {
                 atualizacao::Estado::Disponivel(rel) => {
-                    if botao(ui, &format!("Instalar {}", rel.versao), true).clicked() {
+                    if botao(ui, &trf("Instalar {}", &[&rel.versao]), true).clicked() {
                         atualizacao::instalar_em_fundo(rel.clone());
                     }
                 }
@@ -1034,11 +1275,11 @@ impl Prefs {
             });
             let txt = match &estado {
                 atualizacao::Estado::Parado => String::new(),
-                atualizacao::Estado::Verificando => "Verificando…".into(),
-                atualizacao::Estado::EmDia => "Você já tem a versão mais recente.".into(),
-                atualizacao::Estado::Disponivel(r) => format!("Versão {} disponível.", r.versao),
-                atualizacao::Estado::Baixando(v) => format!("Baixando e instalando {v}… o Taskbar Z reinicia sozinho."),
-                atualizacao::Estado::Erro(e) => format!("Não foi possível verificar: {e}"),
+                atualizacao::Estado::Verificando => tr("Verificando…").into(),
+                atualizacao::Estado::EmDia => tr("Você já tem a versão mais recente.").into(),
+                atualizacao::Estado::Disponivel(r) => trf("Versão {} disponível.", &[&r.versao]),
+                atualizacao::Estado::Baixando(v) => trf("Baixando e instalando {}… o Taskbar Z reinicia sozinho.", &[&v]),
+                atualizacao::Estado::Erro(e) => trf("Não foi possível verificar: {}", &[&e]),
             };
             if !txt.is_empty() {
                 ui.label(RichText::new(txt).size(12.0).color(FRACO));
@@ -1047,10 +1288,103 @@ impl Prefs {
                 ui.ctx().request_repaint_after(Duration::from_millis(250));
             }
         });
-        cartao(ui, "Arquivos", |ui| {
-            ui.label(RichText::new(format!("Configuração: {}", crate::config::caminho().display())).size(12.0).color(FRACO));
-            ui.label(RichText::new(format!("Log: {}", crate::config::pasta().join("log.txt").display())).size(12.0).color(FRACO));
+        cartao(ui, "Ajuda", |ui| {
+            linha(ui, "Encontrou um problema?", "Abre uma issue no GitHub do projeto com a versão já preenchida", |ui| {
+                if botao(ui, "Reportar erro", true).clicked() {
+                    reportar_erro();
+                }
+            });
         });
+        cartao(ui, "Arquivos", |ui| {
+            ui.label(RichText::new(trf("Configuração: {}", &[&crate::config::caminho().display()])).size(12.0).color(FRACO));
+            ui.label(RichText::new(trf("Log: {}", &[&crate::config::pasta().join("log.txt").display()])).size(12.0).color(FRACO));
+        });
+    }
+
+    /// O tutorial por cima da janela: vidro escurecido atras e um cartao com o passo atual.
+    fn desenhar_tutorial(&mut self, ctx: &egui::Context, total: Rect) {
+        let Some(passo) = self.tutorial else { return };
+        let passo = passo.min(TUTORIAL.len() - 1);
+        let (glifo, cor, titulo, texto) = TUTORIAL[passo];
+        let id_glifo = if glifo.is_empty() { None } else { self.glifo(ctx, glifo) };
+        let logo = self.logo(ctx);
+        let mut ir: Option<Option<usize>> = None;
+        egui::Area::new(egui::Id::new("tutorial")).order(egui::Order::Foreground).fixed_pos(total.min).show(ctx, |ui| {
+            // Come os cliques: nada embaixo responde com o tutorial aberto.
+            let (fundo, _) = ui.allocate_exact_size(total.size(), Sense::click_and_drag());
+            let p = ui.painter();
+            p.rect_filled(fundo, CornerRadius::same(16), Color32::from_black_alpha(170));
+            let cartao = Rect::from_center_size(fundo.center(), vec2(480.0, 336.0));
+            // Sombra macia em camadas e o cartao de vidro escuro com aro claro.
+            for k in 1..=4 {
+                p.rect_filled(cartao.expand(k as f32 * 3.0).translate(vec2(0.0, 6.0)), CornerRadius::same(24 + k * 3), Color32::from_black_alpha(18));
+            }
+            p.rect_filled(cartao, CornerRadius::same(24), Color32::from_rgb(36, 36, 44));
+            p.rect_stroke(cartao, CornerRadius::same(24), Stroke::new(1.0, Color32::from_white_alpha(46)), StrokeKind::Inside);
+            // Icone grande do passo.
+            let ic = Rect::from_center_size(pos2(cartao.center().x, cartao.top() + 64.0), vec2(64.0, 64.0));
+            if glifo.is_empty() {
+                p.image(logo, ic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            } else {
+                p.rect_filled(ic, CornerRadius::same(16), rgb(cor));
+                vidro_capsula(p, ic, 16);
+                if let Some(id) = id_glifo {
+                    p.image(id, Rect::from_center_size(ic.center(), vec2(34.0, 34.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+            }
+            p.text(pos2(cartao.center().x, cartao.top() + 120.0), egui::Align2::CENTER_CENTER, tr(titulo), FontId::new(20.0, forte()), TEXTO);
+            let galeria = ui.fonts_mut(|f| {
+                f.layout(tr(texto).to_string(), FontId::proportional(13.0), FRACO, cartao.width() - 64.0)
+            });
+            let altura_txt = galeria.size().y;
+            let mut job_pos = pos2(cartao.left() + 32.0, cartao.top() + 144.0);
+            job_pos.x += (cartao.width() - 64.0 - galeria.size().x) / 2.0;
+            p.galley(job_pos, galeria, FRACO);
+            let _ = altura_txt;
+            // Pontinhos do progresso.
+            let n = TUTORIAL.len();
+            let y = cartao.bottom() - 72.0;
+            for i in 0..n {
+                let x = cartao.center().x + (i as f32 - (n - 1) as f32 / 2.0) * 16.0;
+                let atual = i == passo;
+                let r = if atual { Rect::from_center_size(pos2(x, y), vec2(16.0, 8.0)) } else { Rect::from_center_size(pos2(x, y), vec2(8.0, 8.0)) };
+                p.rect_filled(r, CornerRadius::same(4), if atual { Color32::from_rgb(0x0A, 0x84, 0xFF) } else { Color32::from_white_alpha(50) });
+            }
+            // Botoes: Pular a esquerda; Voltar e Proximo/Comecar a direita.
+            let linha_b = Rect::from_min_max(pos2(cartao.left() + 24.0, cartao.bottom() - 48.0), pos2(cartao.right() - 24.0, cartao.bottom() - 16.0));
+            ui.scope_builder(UiBuilder::new().max_rect(linha_b), |ui| {
+                ui.horizontal(|ui| {
+                    let ultimo = passo + 1 == n;
+                    if !ultimo && botao(ui, "Pular", false).clicked() {
+                        ir = Some(None);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if botao(ui, if ultimo { "Começar" } else { "Próximo" }, true).clicked() {
+                            ir = Some(if ultimo { None } else { Some(passo + 1) });
+                        }
+                        if passo > 0 && botao(ui, "Voltar", false).clicked() {
+                            ir = Some(Some(passo - 1));
+                        }
+                    });
+                });
+            });
+        });
+        // Teclado: Esc pula, setas navegam, Enter avanca.
+        ctx.input(|i| {
+            if i.key_pressed(egui::Key::Escape) {
+                ir = Some(None);
+            } else if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::Enter) {
+                ir = Some(if passo + 1 < TUTORIAL.len() { Some(passo + 1) } else { None });
+            } else if i.key_pressed(egui::Key::ArrowLeft) && passo > 0 {
+                ir = Some(Some(passo - 1));
+            }
+        });
+        if let Some(novo) = ir {
+            self.tutorial = novo;
+            if novo.is_none() {
+                self.cfg.tutorial_visto = true;
+            }
+        }
     }
 
     /// Grava (com atraso para sliders) e avisa o shell.
@@ -1072,18 +1406,16 @@ impl Prefs {
         if self.cfg != self.salvo {
             let agora = Instant::now();
             let desde = *self.alterado_em.get_or_insert(agora);
-            if ctx.input(|i| i.pointer.any_down()) && agora.duration_since(desde) < Duration::from_secs(2) {
-                ctx.request_repaint_after(Duration::from_millis(100));
-                return;
-            }
-            if agora.duration_since(desde) >= Duration::from_millis(250) {
+            // Arrastando um slider: grava a cada 150 ms para o shell acompanhar ao vivo (o shell
+            // so redesenha, sem recriar as janelas, quando muda so tamanho/aparencia).
+            if agora.duration_since(desde) >= Duration::from_millis(150) {
                 self.cfg.salvar();
                 self.cfg_mod = crate::config::modificado();
                 self.salvo = self.cfg.clone();
                 self.alterado_em = None;
                 avisar_shell();
             } else {
-                ctx.request_repaint_after(Duration::from_millis(260));
+                ctx.request_repaint_after(Duration::from_millis(160));
             }
         }
         if self.status_em.elapsed() > Duration::from_secs(2) {
@@ -1092,6 +1424,42 @@ impl Prefs {
         }
         ctx.request_repaint_after(Duration::from_secs(1));
     }
+}
+
+/// Passos do tutorial: (glifo, cor do ladrilho, titulo, texto).
+const TUTORIAL: [(&str, [u8; 3], &str, &str); 7] = [
+    ("", [0x0A, 0x84, 0xFF], "Bem-vindo ao Taskbar Z", "Uma barra de menus no topo e uma dock embaixo, em vidro Liquid Glass, no lugar da barra de tarefas do Windows. Em um minuto você conhece o principal — ou pule e explore sozinho."),
+    ("list", [0x5E, 0x5C, 0xE6], "Barra de menus", "O Z abre o menu do sistema; ao lado ficam o app em foco e os menus dele. Com um menu aberto, passar o mouse por outro item troca de menu, e parar o mouse no relógio mostra o calendário."),
+    ("squares-four", [0x30, 0xB0, 0xC7], "Dock", "Clique para abrir ou alternar apps. Arraste para reordenar, arraste para fora para desafixar e solte arquivos nela para fixar. Parar o mouse num app aberto mostra as miniaturas das janelas."),
+    ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Ícones de status", "Rede (com botão para ligar e desligar), monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Escolha quais aparecem em Barra de Menus."),
+    ("folder-simple", [0x1E, 0x9B, 0xF0], "Explorer em vidro", "Em Explorer, ligue o tema Liquid Glass para o Explorador de Arquivos: acrílico, Mica ou um material personalizado com a sua cor, que dá para salvar e reusar."),
+    ("cursor", [0x0E, 0x7C, 0x70], "Mouse Hider", "Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora."),
+    ("gear-six", [0x8E, 0x8E, 0x93], "Tudo seguro", "Para voltar à barra do Windows: botão direito na barra → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica."),
+];
+
+/// Abre o formulario de issue do repositorio no navegador, com versao do Taskbar Z e do
+/// Windows ja no texto (o usuario revisa e envia por la).
+fn reportar_erro() {
+    use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    let chave = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    let build = win::ler_texto(HKEY_LOCAL_MACHINE, chave, "CurrentBuild").unwrap_or_default();
+    let versao_win = win::ler_texto(HKEY_LOCAL_MACHINE, chave, "DisplayVersion").unwrap_or_default();
+    let corpo = format!(
+        "**O que aconteceu**\n\n\n**Como reproduzir**\n1. \n\n**O que era esperado**\n\n\n---\nTaskbar Z {}\nWindows {} (build {})\nMonitores: {}",
+        env!("CARGO_PKG_VERSION"),
+        versao_win,
+        build,
+        win::monitores().len()
+    );
+    let codificar = |t: &str| -> String {
+        t.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    };
+    win::abrir(&format!("https://github.com/asguth/taskbar-z/issues/new?title={}&body={}", codificar("[Erro] "), codificar(&corpo)));
 }
 
 /// Manda o shell recarregar a config (se ele estiver rodando).
@@ -1155,7 +1523,7 @@ impl eframe::App for Prefs {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.add_space(6.0);
-                ui.label(RichText::new(titulo).family(forte()).size(20.0).color(TEXTO));
+                ui.label(RichText::new(tr(titulo)).family(forte()).size(20.0).color(TEXTO));
             });
             ui.add_space(4.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded).show(ui, |ui| {
@@ -1174,6 +1542,8 @@ impl eframe::App for Prefs {
                 ui.add_space(20.0);
             });
         });
+
+        self.desenhar_tutorial(ui.ctx(), total);
 
         if let Some((txt, t)) = &self.mensagem {
             if t.elapsed() < Duration::from_secs(5) {

@@ -38,6 +38,8 @@ use popup::{Alvo, Dono, Item, Popup, SliderId};
 pub const CLASSE_PRINCIPAL: &str = "TaskbarZ.Principal";
 pub const MSG_RECARREGAR: &str = "TaskbarZ.Recarregar";
 pub const MSG_PREFERENCIAS: &str = "TaskbarZ.AbrirPreferencias";
+/// Preferencias mexendo em algo da dock (wParam 1) ou da barra (2): mostra por uns segundos.
+pub const MSG_PREVIA: &str = "TaskbarZ.Previa";
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_ACORDAR: u32 = WM_APP + 1;
@@ -94,6 +96,8 @@ pub enum Cmd {
     Layout(isize),
     Emoji,
     Wifi,
+    /// Desliga/religa os adaptadores de rede conectados.
+    Rede,
     Bluetooth,
     Midia(u8),
     MouseHider,
@@ -165,6 +169,12 @@ pub struct App {
     msg_appbar: u32,
     msg_recarregar: u32,
     msg_preferencias: u32,
+    msg_previa: u32,
+    /// Ate quando a dock / a barra ficam a mostra (prévia das Preferencias), mesmo em auto-ocultar.
+    previa_dock_ate: Option<Instant>,
+    previa_barra_ate: Option<Instant>,
+    /// Icones de status que ja estavam na barra (os novos entram com animacao).
+    status_vistos: Option<HashSet<String>>,
     tique: u64,
     tema_explorer: win::explorer::TemaExplorer,
     tela_cheia: HashSet<isize>,
@@ -271,6 +281,9 @@ pub fn rodar() -> i32 {
     };
 
     let cfg = Config::carregar();
+    // Primeira abertura (tutorial ainda nao visto) ou "Iniciar minimizado" desligado: abre as
+    // Preferencias junto. Um reinicio pelo proprio Taskbar Z nao conta.
+    let abrir_prefs = (!cfg.tutorial_visto || !cfg.iniciar_minimizado) && !std::env::args().any(|a| a == "--reiniciar");
     let reg = |s: &str| unsafe { RegisterWindowMessageW(win::wide(s).as_ptr()) };
     let mut app = App {
         estilo: estilo(&cfg),
@@ -301,6 +314,10 @@ pub fn rodar() -> i32 {
         msg_appbar: reg("TaskbarZ.AppBar"),
         msg_recarregar: reg(MSG_RECARREGAR),
         msg_preferencias: reg(MSG_PREFERENCIAS),
+        msg_previa: reg(MSG_PREVIA),
+        previa_dock_ate: None,
+        previa_barra_ate: None,
+        status_vistos: None,
         tique: 0,
         tema_explorer: Default::default(),
         tela_cheia: HashSet::new(),
@@ -308,7 +325,7 @@ pub fn rodar() -> i32 {
     };
     // O Settings (processo comum) manda mensagens mesmo se o shell estiver elevado.
     unsafe {
-        for m in [app.msg_recarregar, app.msg_preferencias] {
+        for m in [app.msg_recarregar, app.msg_preferencias, app.msg_previa] {
             ChangeWindowMessageFilterEx(principal, m, MSGFLT_ALLOW, null_mut());
         }
     }
@@ -330,6 +347,9 @@ pub fn rodar() -> i32 {
         SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, null_mut(), Some(evento_mostrar), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     }
     log(&format!("shell iniciado {}", env!("CARGO_PKG_VERSION")));
+    if abrir_prefs {
+        abrir_preferencias();
+    }
 
     // Laco no ritmo do monitor: animando, um quadro por composicao do DWM (DwmFlush espera o
     // vblank: 60, 144, 240 Hz, o que o monitor tiver). Parado, dorme ate chegar mensagem ou
@@ -421,7 +441,7 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
         Cmd::Emoji => sistema::painel_emoji(),
         Cmd::EncerrarProcesso(n) => sistema::encerrar_processo(&n, false),
         Cmd::ForcarEncerramento(n) => {
-            if sistema::confirmar("Forçar encerramento", &format!("Finalizar {n} agora? Dados não salvos serão perdidos.")) {
+            if sistema::confirmar(crate::i18n::tr("Forçar encerramento"), &crate::i18n::trf("Finalizar {} agora? Dados não salvos serão perdidos.", &[&n])) {
                 sistema::encerrar_processo(&n, true);
             }
         }
@@ -429,6 +449,7 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
         Cmd::Busca => sistema::busca(),
         Cmd::Notificacoes => sistema::central_notificacoes(),
         Cmd::Wifi => assinc::pedir(assinc::Pedido::AlternarWifi),
+        Cmd::Rede => sistema::alternar_rede(),
         Cmd::Bluetooth => assinc::pedir(assinc::Pedido::AlternarBluetooth),
         Cmd::Midia(n) => assinc::pedir(match n {
             1 => assinc::Pedido::Proxima,
@@ -519,6 +540,7 @@ impl App {
         if self.cfg.barra.ativa {
             for m in monitores.iter().filter(|m| escolhido(m, self.cfg.barra.monitores, &self.cfg.barra.monitores_escolhidos)) {
                 let mut b = Barra::nova(m.clone());
+                b.status_vistos = self.status_vistos.clone();
                 if self.cfg.barra.comportamento == Comportamento::Fixa {
                     appbar::registrar(b.sup.hwnd, self.msg_appbar);
                     appbar::posicionar(b.sup.hwnd, appbar::ABE_TOP, m.rect, b.altura(&self.cfg.barra));
@@ -539,14 +561,14 @@ impl App {
                     appbar::registrar(d.sup.hwnd, self.msg_appbar);
                     appbar::posicionar(d.sup.hwnd, lado, m.rect, d.reserva(&self.cfg.dock));
                     d.appbar = true;
-                } else if self.cfg.dock.comportamento == Comportamento::AutoOcultar {
+                } else if self.cfg.dock.comportamento == Comportamento::AutoOcultar && !self.previa_ativa(true) {
                     d.oculta = 1.0;
                     d.quer_oculta = true;
                 }
                 self.docks.push(d);
             }
         }
-        if self.cfg.barra.comportamento == Comportamento::AutoOcultar {
+        if self.cfg.barra.comportamento == Comportamento::AutoOcultar && !self.previa_ativa(false) {
             for b in &mut self.barras {
                 b.oculta = 1.0;
                 b.quer_oculta = true;
@@ -557,12 +579,62 @@ impl App {
     }
 
     fn recarregar(&mut self) {
-        self.cfg = Config::carregar();
+        let novo = Config::carregar();
         self.cfg_mod = config::modificado();
-        self.icones.borrow_mut().limpar();
+        // So aparencia/tamanho mudou (slider sendo arrastado nas Preferencias): redesenha as
+        // janelas que ja existem, sem recriar nada (nada pisca e a dock da previa continua la).
+        let estrutura = |c: &Config| {
+            (
+                c.barra.ativa,
+                c.barra.monitores,
+                c.barra.monitores_escolhidos.clone(),
+                c.barra.comportamento,
+                c.dock.ativa,
+                c.dock.monitores,
+                c.dock.monitores_escolhidos.clone(),
+                c.dock.lado,
+                c.dock.comportamento,
+            )
+        };
+        let leve = estrutura(&novo) == estrutura(&self.cfg);
+        if novo.fixados != self.cfg.fixados {
+            self.icones.borrow_mut().limpar();
+        }
+        self.cfg = novo;
         self.aplicar_config_global();
         self.atualizar_dados(true);
-        self.construir();
+        if leve {
+            self.reposicionar_appbars();
+            self.atualizar_itens_dock();
+            self.redesenhar_tudo();
+        } else {
+            self.construir();
+        }
+    }
+
+    /// Fixa: pede de novo o espaco (altura da barra ou tamanho da dock podem ter mudado).
+    fn reposicionar_appbars(&mut self) {
+        for b in &self.barras {
+            if b.appbar {
+                appbar::posicionar(b.sup.hwnd, appbar::ABE_TOP, b.mon.rect, b.altura(&self.cfg.barra));
+            }
+        }
+        for d in &self.docks {
+            if d.appbar {
+                let lado = match d.lado {
+                    Lado::Inferior => appbar::ABE_BOTTOM,
+                    Lado::Esquerda => appbar::ABE_LEFT,
+                    Lado::Direita => appbar::ABE_RIGHT,
+                };
+                appbar::posicionar(d.sup.hwnd, lado, d.mon.rect, d.reserva(&self.cfg.dock));
+            }
+        }
+    }
+
+    /// As Preferencias pediram para mostrar a dock (true) ou a barra (false) agora?
+    fn previa_ativa(&self, dock: bool) -> bool {
+        let ate = if dock { self.previa_dock_ate } else { self.previa_barra_ate };
+        ate.is_some_and(|t| Instant::now() < t)
     }
 
     pub fn salvar(&mut self) {
@@ -602,7 +674,7 @@ impl App {
         self.dados.app_nome = if nome == "Windows Explorer" { "Explorer".into() } else { nome };
         self.dados.menus = match &self.menu_nativo {
             Some(m) => m.iter().map(|(t, _)| t.clone()).collect(),
-            None => ["Arquivo", "Editar", "Visualizar", "Janela", "Ajuda"].iter().map(|s| s.to_string()).collect(),
+            None => ["Arquivo", "Editar", "Visualizar", "Janela", "Ajuda"].iter().map(|s| crate::i18n::tr(s).to_string()).collect(),
         };
         for b in &mut self.barras {
             b.sujo = true;
@@ -617,11 +689,11 @@ impl App {
         let b = &self.cfg.barra;
         let mut r = String::new();
         if b.relogio_dia_semana {
-            r += DIAS[t.wDayOfWeek as usize % 7];
+            r += crate::i18n::tr(DIAS[t.wDayOfWeek as usize % 7]);
             r += " ";
         }
         if b.relogio_data {
-            r += &format!("{} de {}  ", t.wDay, MESES[(t.wMonth as usize + 11) % 12]);
+            r += &crate::i18n::trf("{} de {}  ", &[&t.wDay, &crate::i18n::tr(MESES[(t.wMonth as usize + 11) % 12])]);
         }
         let (h, ampm) = if b.relogio_24h { (t.wHour, "") } else { ((t.wHour + 11) % 12 + 1, if t.wHour < 12 { " AM" } else { " PM" }) };
         r += &if b.relogio_segundos { format!("{h:02}:{:02}:{:02}{ampm}", t.wMinute, t.wSecond) } else { format!("{h:02}:{:02}{ampm}", t.wMinute) };
@@ -665,7 +737,7 @@ impl App {
             let mut v: Vec<ItemDock> = Vec::new();
             let novo = |tipo: Tipo, nome: String, icone: String| ItemDock { tipo, nome, icone, janelas: Vec::new(), ativo: false, escala: 1.0, pulo: 0.0 };
             if cfg.dock.mostrar_iniciar {
-                v.push(novo(Tipo::Iniciar, "Iniciar".into(), String::new()));
+                v.push(novo(Tipo::Iniciar, crate::i18n::tr("Iniciar").into(), String::new()));
             }
             let das_janelas = |exe: &str| -> Vec<isize> {
                 self.janelas
@@ -716,7 +788,7 @@ impl App {
             }
             if cfg.dock.mostrar_lixeira {
                 let chave = if self.lixeira_cheia { "::{645FF040-5081-101B-9F08-00AA002F954E}#cheia" } else { "::{645FF040-5081-101B-9F08-00AA002F954E}" };
-                v.push(novo(Tipo::Lixeira, "Lixeira".into(), chave.into()));
+                v.push(novo(Tipo::Lixeira, crate::i18n::tr("Lixeira").into(), chave.into()));
             }            // Mantem escala/pulo dos itens que continuam.
             let mudou = v.len() != d.itens.len()
                 || v.iter().zip(&d.itens).any(|(a, b)| a.chave() != b.chave() || a.janelas != b.janelas || a.icone != b.icone || a.nome != b.nome);
@@ -770,6 +842,7 @@ impl App {
                 let aberto = aberto_barra.as_ref().filter(|(bi, _)| *bi == i).and_then(|(_, k)| b.partes.iter().find(|(_, p)| p.chave() == *k).map(|(_, p)| p.clone()));
                 b.desenhar(&self.dados, &self.cfg.barra, &self.estilo, aberto.as_ref());
                 b.sup.mostrar(false);
+                self.status_vistos = b.status_vistos.clone();
             }
         }
         let cache = &self.icones;
@@ -839,7 +912,7 @@ impl App {
 
     /// Algo se mexendo? Entao o laco roda no ritmo do monitor; senao, dorme.
     fn animando(&self) -> bool {
-        self.barras.iter().any(|b| (b.oculta - if b.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001 || b.mudanca.is_some())
+        self.barras.iter().any(|b| (b.oculta - if b.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001 || b.mudanca.is_some() || !b.surgindo.is_empty())
             || self.docks.iter().any(|d| {
                 (d.oculta - if d.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001
                     || d.mudanca.is_some()
@@ -976,6 +1049,7 @@ impl App {
 
         // ---- barras
         let cfgb = self.cfg.barra.clone();
+        let (forca_barra, forca_dock) = (self.previa_ativa(false), self.previa_ativa(true));
         for (i, b) in self.barras.iter_mut().enumerate() {
             let m = b.mon.rect;
             let alt = b.altura(&cfgb);
@@ -983,9 +1057,12 @@ impl App {
             let sobre = p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.top + alt + (4.0 * b.mon.escala) as i32;
             let popup_meu = matches!(&dono_popup, Some(Dono::Barra(bi, _)) if *bi == i);
             let cheia = cfgb.ocultar_tela_cheia && self.tela_cheia.contains(&b.mon.hmon);
-            let ocultar = cheia
-                || (cfgb.comportamento == Comportamento::AutoOcultar && !popup_meu && !(sobre && b.oculta < 0.5) && !na_borda);
-            atualizar_ocultacao(&mut b.quer_oculta, &mut b.mudanca, ocultar, agora, 80, 600);
+            let ocultar = !forca_barra
+                && (cheia || (cfgb.comportamento == Comportamento::AutoOcultar && !popup_meu && !(sobre && b.oculta < 0.5) && !na_borda));
+            atualizar_ocultacao(&mut b.quer_oculta, &mut b.mudanca, ocultar, agora, if forca_barra { 0 } else { 80 }, 600);
+            if !b.surgindo.is_empty() {
+                b.sujo = true;
+            }
             let alvo = if b.quer_oculta { 1.0 } else { 0.0 };
             if (b.oculta - alvo).abs() > 0.001 {
                 b.oculta = if b.oculta < alvo { (b.oculta + passo).min(alvo) } else { (b.oculta - passo).max(alvo) };
@@ -1011,9 +1088,10 @@ impl App {
             let sobre = d.sup.visivel && d.oculta < 0.5 && d.dentro_do_painel(lx, ly);
             let popup_meu = matches!(&dono_popup, Some(Dono::Dock(di, _)) if *di == i);
             let cheia = cfgd.ocultar_tela_cheia && self.tela_cheia.contains(&d.mon.hmon);
-            let ocultar = cheia
-                || (cfgd.comportamento == Comportamento::AutoOcultar && !popup_meu && d.arrasto.is_none() && !sobre && !na_borda);
-            atualizar_ocultacao(&mut d.quer_oculta, &mut d.mudanca, ocultar, agora, cfgd.atraso_mostrar_ms as u128, cfgd.atraso_ocultar_ms as u128);
+            let ocultar = !forca_dock
+                && (cheia || (cfgd.comportamento == Comportamento::AutoOcultar && !popup_meu && d.arrasto.is_none() && !sobre && !na_borda));
+            let atraso_mostrar = if forca_dock { 0 } else { cfgd.atraso_mostrar_ms as u128 };
+            atualizar_ocultacao(&mut d.quer_oculta, &mut d.mudanca, ocultar, agora, atraso_mostrar, cfgd.atraso_ocultar_ms as u128);
             let alvo = if d.quer_oculta { 1.0 } else { 0.0 };
             if (d.oculta - alvo).abs() > 0.001 {
                 d.oculta = if d.oculta < alvo { (d.oculta + passo).min(alvo) } else { (d.oculta - passo).max(alvo) };
@@ -1130,6 +1208,15 @@ impl App {
                 enfileirar(Cmd::Preferencias);
                 Some(0)
             }
+            m if m == self.msg_previa => {
+                let ate = Some(Instant::now() + std::time::Duration::from_millis(2500));
+                if w == 1 {
+                    self.previa_dock_ate = ate;
+                } else {
+                    self.previa_barra_ate = ate;
+                }
+                Some(0)
+            }
             _ => None,
         }
     }
@@ -1157,12 +1244,17 @@ impl App {
                     b.sujo = true;
                     Self::rastrear_saida(b.sup.hwnd);
                     // Com um menu da barra aberto, passar por outro item troca o menu (como no macOS).
+                    // Vale para todos, relogio incluido (o calendario abre como os outros menus).
                     if let (Some(p), Some(Popup { dono: Dono::Barra(bi, k), .. })) = (&parte, &self.popup)
                         && *bi == i
                         && *k != p.chave()
-                        && !matches!(p, Parte::Relogio | Parte::Busca)
+                        && !matches!(p, Parte::Busca)
                     {
                         let p = p.clone();
+                        if p == Parte::Relogio {
+                            let t = win::hora_local();
+                            self.cal = (t.wYear as i32, t.wMonth as u32);
+                        }
                         self.clicar_barra(i, p);
                     }
                 }
@@ -1615,7 +1707,7 @@ impl App {
                     && let Alvo::Cmd(c) = alvo.hits[i].alvo.clone()
                 {
                     // Controles que mudam estado e mantem o painel aberto (como no macOS).
-                    let fica = matches!(c, Cmd::Wifi | Cmd::Bluetooth | Cmd::Mudo | Cmd::Microfone | Cmd::Midia(_) | Cmd::MouseHider | Cmd::Saida(_) | Cmd::Plano(..) | Cmd::ModoEscuro | Cmd::Calendario(_));
+                    let fica = matches!(c, Cmd::Wifi | Cmd::Rede | Cmd::Bluetooth | Cmd::Mudo | Cmd::Microfone | Cmd::Midia(_) | Cmd::MouseHider | Cmd::Saida(_) | Cmd::Plano(..) | Cmd::ModoEscuro | Cmd::Calendario(_));
                     if !fica {
                         self.fechar_popup();
                     }

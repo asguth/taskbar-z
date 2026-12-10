@@ -59,6 +59,17 @@ pub fn abrir_admin(alvo: &str, args: &str) -> bool {
     shell("runas", alvo, args)
 }
 
+/// Como administrador e sem janela (netsh e afins): so aparece o pedido do UAC.
+pub fn abrir_admin_oculto(alvo: &str, args: &str) -> bool {
+    let (v, a, p) = (wide("runas"), wide(alvo), wide(args));
+    let r = unsafe { ShellExecuteW(null_mut(), v.as_ptr(), a.as_ptr(), p.as_ptr(), null(), SW_HIDE) };
+    let ok = (r as isize) > 32;
+    if !ok {
+        log(&format!("falha ao abrir (admin) {alvo} {args} (codigo {})", r as isize));
+    }
+    ok
+}
+
 /// Explorer com o arquivo selecionado.
 pub fn mostrar_na_pasta(caminho: &str) {
     abrir_com("explorer.exe", &format!("/select,\"{caminho}\""));

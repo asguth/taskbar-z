@@ -7,7 +7,7 @@ name = "taskbar-z"
 version = "0.1.0-beta"
 edition = "2024"
 rust-version = "1.88"
-description = "Substituto da barra de tarefas do Windows: barra de menus + dock em Liquid Glass"
+description = "Windows 11 taskbar replacement: Liquid Glass menu bar + dock"
 license = "GPL-3.0-or-later"
 publish = false
 

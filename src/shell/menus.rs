@@ -120,7 +120,7 @@ impl App {
                 Item::acao_se("Imprimir…", k(&[CTRL, b'P' as u16]), tem),
                 sep(),
                 Item::acao_se("Fechar Janela", Cmd::Fechar(a), tem),
-                Item::acao_se(format!("Encerrar {}", self.dados.app_nome), Cmd::FecharApp(self.alvo_exe.clone()), tem),
+                Item::acao_se(crate::i18n::trf("Encerrar {}", &[&self.dados.app_nome]), Cmd::FecharApp(self.alvo_exe.clone()), tem),
             ],
             1 => vec![
                 Item::acao_se("Desfazer", k(&[CTRL, b'Z' as u16]), tem),
@@ -162,7 +162,7 @@ impl App {
                 v
             }
             _ => vec![
-                Item::acao_se(format!("Ajuda do {}", self.dados.app_nome), k(&[VK_F1]), tem),
+                Item::acao_se(crate::i18n::trf("Ajuda do {}", &[&self.dados.app_nome]), k(&[VK_F1]), tem),
                 Item::acao_se("Abrir Local do Arquivo", Cmd::MostrarNaPasta(self.alvo_exe.clone()), !self.alvo_exe.is_empty()),
                 sep(),
                 Item::acao("Sobre o Taskbar Z", Cmd::Preferencias),
@@ -172,14 +172,23 @@ impl App {
 
     fn menu_rede(&self) -> Vec<Item> {
         let r = &self.dados.rede;
-        let mut v = vec![Item::Titulo(if !r.conectada { "Sem conexão".into() } else if r.sem_internet { "Sem internet".into() } else if r.wifi { "Wi-Fi".into() } else { "Ethernet".into() })];
+        let desligada = sistema::rede_desligada();
+        let mut v = vec![Item::Titulo(if desligada && !r.conectada { "Rede desligada".into() } else if !r.conectada { "Sem conexão".into() } else if r.sem_internet { "Sem internet".into() } else if r.wifi { "Wi-Fi".into() } else { "Ethernet".into() })];
         if r.conectada {
             v.push(Item::Info(r.nome.clone()));
             v.push(Item::Info(if r.ip.is_empty() { "Sem IPv4".into() } else { r.ip.clone() }));
         }
+        v.push(sep());
+        // Liga/desliga os adaptadores (pede administrador): o "cabo de rede" virtual.
+        v.push(Item::Opcao {
+            txt: "Rede".into(),
+            sub: Some(if desligada { "Desligada".into() } else if r.conectada { "Ligada".into() } else { "Sem conexão".into() }),
+            cmd: Cmd::Rede,
+            icone: if desligada { "network-slash" } else { "network" },
+            on: !desligada,
+        });
         let ret = assinc::retrato();
         if let Some(w) = ret.wifi {
-            v.push(sep());
             v.push(Item::Opcao { txt: "Wi-Fi".into(), sub: None, cmd: Cmd::Wifi, icone: "wifi-high", on: w });
         }
         v.push(sep());
@@ -222,7 +231,7 @@ impl App {
         let (tem, tomada, pct) = self.dados.bateria;
         let mut v = Vec::new();
         if tem {
-            v.push(Item::Titulo(format!("Bateria {pct}%")));
+            v.push(Item::Titulo(crate::i18n::trf("Bateria {}%", &[&pct])));
             v.push(Item::Info(if tomada { "Conectado à energia".into() } else { "Usando bateria".into() }));
             v.push(sep());
         }
@@ -308,8 +317,8 @@ impl App {
         let c = &self.cfg.mouse_hider;
         vec![
             Item::Titulo("Mouse Hider".into()),
-            Item::Opcao { txt: "Esconder cursor parado".into(), sub: Some(format!("Depois de {} s sem mexer", c.segundos)), cmd: Cmd::MouseHider, icone: "cursor", on: mouse_hider::ativo() },
-            Item::Info(format!("Atalho para esconder já: {}", c.atalho)),
+            Item::Opcao { txt: "Esconder cursor parado".into(), sub: Some(crate::i18n::trf("Depois de {} s sem mexer", &[&c.segundos])), cmd: Cmd::MouseHider, icone: "cursor", on: mouse_hider::ativo() },
+            Item::Info(crate::i18n::trf("Atalho para esconder já: {}", &[&c.atalho])),
             sep(),
             Item::acao("Preferências do Mouse Hider…", Cmd::Preferencias),
         ]
@@ -378,11 +387,20 @@ impl App {
         let hoje = (t.wYear as i32, t.wMonth as u32, t.wDay as u32);
         let (ano, mes) = if self.cal.0 == 0 { (hoje.0, hoje.1) } else { self.cal };
         const DIAS: [&str; 7] = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
-        let semana = DIAS[t.wDayOfWeek as usize % 7];
+        let semana = crate::i18n::tr(DIAS[t.wDayOfWeek as usize % 7]);
         vec![
             Item::Destaque {
                 grande: format!("{:02}:{:02}", t.wHour, t.wMinute),
-                pequeno: format!("{semana}, {} de {} de {}", t.wDay, super::popup::MESES[(t.wMonth as usize + 11) % 12].to_lowercase(), t.wYear),
+                pequeno: {
+                    let mes = crate::i18n::tr(super::popup::MESES[(t.wMonth as usize + 11) % 12]);
+                    // Ingles: "Thursday, December 10, 2026" (mes antes do dia, com maiuscula).
+                    let mes = if crate::i18n::tr("Janeiro") == "January" { mes.to_string() } else { mes.to_lowercase() };
+                    if crate::i18n::tr("Janeiro") == "January" {
+                        crate::i18n::trf("{}, {} de {} de {}", &[&semana, &mes, &t.wDay, &t.wYear])
+                    } else {
+                        crate::i18n::trf("{}, {} de {} de {}", &[&semana, &t.wDay, &mes, &t.wYear])
+                    }
+                },
             },
             Item::Bloco(vec![Item::Calendario { ano, mes, hoje }]),
             Item::Linha(vec![

@@ -15,8 +15,12 @@ fn main() {
     }
     recurso
         .set("ProductName", "Taskbar Z")
-        .set("FileDescription", "Taskbar Z")
-        .set("LegalCopyright", "GPL-3.0");
+        .set("CompanyName", "Projeto Taskbar Z (código aberto)")
+        .set("FileDescription", "Taskbar Z - barra de menus e dock para Windows")
+        .set("InternalName", "TaskbarZ")
+        .set("OriginalFilename", "TaskbarZ.exe")
+        .set("LegalCopyright", "GPL-3.0-or-later")
+        .set("Comments", "Codigo-fonte: https://github.com/asguth/taskbar-z");
     if let Err(e) = recurso.compile() {
         println!("cargo:warning=recursos nao embutidos no exe: {e}");
     }

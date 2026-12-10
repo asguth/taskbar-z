@@ -231,10 +231,20 @@ impl Default for MouseHider {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EfeitoExplorer {
-    /// Acrilico (desfoque + matiz), o padrao do Translucent Explorer11.
+    /// Acrilico (desfoque + matiz), o padrao.
     Acrilico,
     Mica,
     MicaAlt,
+    /// Acrilico com a cor e a forca escolhidas pelo usuario (material_cor/material_opacidade).
+    Personalizado,
+}
+
+/// Um material personalizado salvo pelo usuario (nome, cor e forca da cor).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaterialExplorer {
+    pub nome: String,
+    pub cor: [u8; 3],
+    pub opacidade: u32,
 }
 
 /// Tema proprio do Taskbar Z para o Explorador de Arquivos (aplicado pelo DWM, sem mods).
@@ -261,6 +271,10 @@ pub struct ExplorerTema {
     pub divisoria_oculta: bool,
     /// Forca das pilulas de selecao, em % (100 = padrao).
     pub intensidade_selecao: u32,
+    /// Material personalizado: cor da matiz e quanto dela entra no vidro (0..100 %).
+    /// (So campos simples aqui: a DLL do Explorer le este bloco como texto ate o primeiro "}".)
+    pub material_cor: [u8; 3],
+    pub material_opacidade: u32,
 }
 
 impl Default for ExplorerTema {
@@ -277,6 +291,8 @@ impl Default for ExplorerTema {
             cabecalho_vidro: true,
             divisoria_oculta: true,
             intensidade_selecao: 100,
+            material_cor: [28, 32, 48],
+            material_opacidade: 35,
         }
     }
 }
@@ -293,6 +309,16 @@ pub struct Config {
     pub explorer: ExplorerTema,
     /// Procura versoes novas no GitHub e instala sozinho (so na copia instalada).
     pub atualizar_automaticamente: bool,
+    /// Ao abrir, fica so na barra/dock (sem abrir as Preferencias).
+    pub iniciar_minimizado: bool,
+    /// O tutorial de primeira abertura ja foi visto (ou pulado).
+    pub tutorial_visto: bool,
+    /// Materiais personalizados do Explorer salvos pelo usuario.
+    pub materiais_explorer: Vec<MaterialExplorer>,
+    /// Versao do Taskbar Z que gravou este arquivo (para o backup antes de atualizar).
+    pub versao: String,
+    /// Idioma da interface (Sistema = o do Windows).
+    pub idioma: crate::i18n::Idioma,
 }
 
 impl Default for Config {
@@ -306,6 +332,11 @@ impl Default for Config {
             mouse_hider: MouseHider::default(),
             explorer: ExplorerTema::default(),
             atualizar_automaticamente: true,
+            iniciar_minimizado: true,
+            tutorial_visto: false,
+            materiais_explorer: Vec::new(),
+            versao: String::new(),
+            idioma: crate::i18n::Idioma::Sistema,
         }
     }
 }
@@ -339,18 +370,26 @@ fn fixados_padrao() -> Vec<Fixado> {
 
 impl Config {
     pub fn carregar() -> Self {
-        if let Err(e) = fs::read_to_string(caminho()) {
-            let _ = fs::create_dir_all(pasta_comum());
-            let _ = fs::write(pasta_comum().join("diag.txt"), format!("ler {:?}: {e} | APPDATA={:?} USERPROFILE={:?}", caminho(), std::env::var("APPDATA"), std::env::var("USERPROFILE")));
-        }
-        match fs::read_to_string(caminho()) {
-            Ok(texto) => serde_json::from_str::<Config>(texto.trim_start_matches('\u{feff}')).unwrap_or_else(|e| {
-                log(&format!("config ilegivel, usando padrao: {e}"));
-                Config::default()
-            }),
+        let c = match fs::read_to_string(caminho()) {
+            Ok(texto) => ler_tolerante(texto.trim_start_matches('\u{feff}')),
             Err(_) => Config::default(),
         }
-        .normalizar()
+        .normalizar();
+        crate::i18n::definir(c.idioma);
+        c
+    }
+
+    /// Le um arquivo exportado (backup) e devolve a config, sem gravar.
+    pub fn de_arquivo(arquivo: &std::path::Path) -> Result<Self, String> {
+        let texto = fs::read_to_string(arquivo).map_err(|e| e.to_string())?;
+        let texto = texto.trim_start_matches('\u{feff}');
+        serde_json::from_str::<serde_json::Value>(texto).map_err(|e| format!("arquivo invalido: {e}"))?;
+        Ok(ler_tolerante(texto).normalizar())
+    }
+
+    /// Grava uma copia da config onde o usuario escolher (exportar personalizacoes).
+    pub fn exportar(&self, arquivo: &std::path::Path) -> Result<(), String> {
+        fs::write(arquivo, serde_json::to_string_pretty(self).unwrap_or_default()).map_err(|e| e.to_string())
     }
 
     fn normalizar(mut self) -> Self {
@@ -364,15 +403,81 @@ impl Config {
         self
     }
 
-    /// Grava num temporario e renomeia: quem le no meio nunca ve um json pela metade.
+    /// Grava num temporario e renomeia: quem le no meio nunca ve um json pela metade. Antes de
+    /// uma versao nova gravar por cima do arquivo de outra, guarda o antigo em backups\.
     pub fn salvar(&self) {
+        let mut c = self.clone();
+        c.versao = env!("CARGO_PKG_VERSION").into();
+        if let Ok(antigo) = fs::read_to_string(caminho())
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(antigo.trim_start_matches('\u{feff}'))
+        {
+            let versao = v.get("versao").and_then(|x| x.as_str()).unwrap_or("antiga").to_string();
+            if versao != c.versao {
+                guardar_backup(&antigo, &format!("antes-de-{}-de-{versao}", c.versao));
+            }
+        }
         let r = fs::create_dir_all(pasta()).and_then(|_| {
             let tmp = pasta().join("config.json.tmp");
-            fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())?;
+            fs::write(&tmp, serde_json::to_string_pretty(&c).unwrap_or_default())?;
             fs::rename(&tmp, caminho())
         });
         if let Err(e) = r {
             log(&format!("falha ao salvar config: {e}"));
+        }
+    }
+}
+
+/// Le o json aproveitando tudo o que der: uma secao que nao casa mais com esta versao (campo
+/// com outro tipo, opcao que deixou de existir) volta ao padrao sozinha, sem levar as outras
+/// junto. O arquivo original ilegivel fica guardado em backups\.
+fn ler_tolerante(texto: &str) -> Config {
+    if let Ok(c) = serde_json::from_str::<Config>(texto) {
+        return c;
+    }
+    let Ok(serde_json::Value::Object(lido)) = serde_json::from_str::<serde_json::Value>(texto) else {
+        log("config ilegivel, usando padrao (copia guardada em backups)");
+        guardar_backup(texto, "ilegivel");
+        return Config::default();
+    };
+    // Uma copia por execucao (o shell rele o arquivo toda vez que ele muda).
+    static GUARDADA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !GUARDADA.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        guardar_backup(texto, "convertida");
+    }
+    let mut juntos = serde_json::to_value(Config::default()).unwrap_or_default();
+    for (chave, valor) in lido {
+        let mut tentativa = juntos.clone();
+        tentativa[&chave] = valor.clone();
+        if serde_json::from_value::<Config>(tentativa.clone()).is_ok() {
+            juntos = tentativa;
+            continue;
+        }
+        // Secao com um campo estranho: campo a campo dentro dela.
+        if let serde_json::Value::Object(campos) = valor {
+            for (k, v) in campos {
+                let mut t = juntos.clone();
+                t[&chave][&k] = v;
+                if serde_json::from_value::<Config>(t.clone()).is_ok() {
+                    juntos = t;
+                }
+            }
+        }
+        log(&format!("config: secao \"{chave}\" nao casou inteira com esta versao; o resto foi mantido"));
+    }
+    serde_json::from_value(juntos).unwrap_or_default()
+}
+
+/// Copia em %AppData%\TaskbarZ\backups (guarda as 10 mais novas).
+pub fn guardar_backup(texto: &str, motivo: &str) {
+    let dir = pasta().join("backups");
+    let _ = fs::create_dir_all(&dir);
+    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let _ = fs::write(dir.join(format!("config-{s}-{motivo}.json")), texto);
+    if let Ok(d) = fs::read_dir(&dir) {
+        let mut v: Vec<_> = d.flatten().map(|e| e.path()).collect();
+        v.sort();
+        while v.len() > 10 {
+            let _ = fs::remove_file(v.remove(0));
         }
     }
 }

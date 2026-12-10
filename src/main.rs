@@ -15,6 +15,7 @@
 mod atualizacao;
 mod config;
 mod gfx;
+mod i18n;
 mod icones;
 mod logo;
 mod mouse_hider;

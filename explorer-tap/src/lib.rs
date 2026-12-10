@@ -1,9 +1,8 @@
 //! TAP (componente de diagnostico XAML) que o Taskbar Z carrega dentro do Explorador de
 //! Arquivos pela API oficial InitializeXamlDiagnosticsEx, o mesmo caminho que o Windhawk usa.
-//! Ele assiste a arvore visual de cada janela e aplica o tema "Translucent Explorer11" do
-//! Windows 11 File Explorer Styling Guide: faixa de comandos, barra de navegacao, Inicio,
-//! Galeria e painel de detalhes transparentes, aba escolhida em vidro escuro, e o acrilico
-//! do Windows estendido pela janela.
+//! Ele assiste a arvore visual de cada janela e aplica o tema Liquid Glass do Taskbar Z:
+//! faixa de comandos, barra de navegacao, Inicio, Galeria e painel de detalhes
+//! transparentes, aba escolhida em vidro escuro, e o acrilico do Windows estendido pela janela.
 //!
 //! COM "na mao" (sem macros): a classe TAP (IObjectWithSite) e o callback da arvore
 //! (IVisualTreeServiceCallback2), com vtables estaticas.
@@ -223,7 +222,7 @@ const TRANSPARENTE: Estilo = Estilo { propriedade: "Background", tipo: "Media.So
 const LINHA_EMBAIXO: Estilo = Estilo { propriedade: "BorderThickness", tipo: "Thickness", valor: "0,0,0,1", dp: GRID_ESPESSURA };
 const COR_LINHA: Estilo = Estilo { propriedade: "BorderBrush", tipo: "Media.SolidColorBrush", valor: "#40A0A0A0", dp: GRID_BORDA };
 
-/// Regras do Translucent Explorer11 (ver Themes/Translucent Explorer11 no guia).
+/// Regras do tema Liquid Glass do Explorer.
 /// (tipo do elemento, nome, tipo do pai ou "", estilos). Tipos sem namespace: o final do nome.
 const REGRAS: &[(&str, &str, &str, &[Estilo])] = &[
     ("Grid", "", "FileExplorerExtensions.CommandBarControl_Wave1", &[TRANSPARENTE, LINHA_EMBAIXO, COR_LINHA]),
@@ -314,6 +313,22 @@ pub(crate) struct Opcoes {
     pub divisoria_oculta: bool,
     /// Forca das pilulas de selecao (100 = padrao).
     pub intensidade: u32,
+    /// Material personalizado: cor misturada ao vidro e quanto dela entra (0..100).
+    pub personalizado: bool,
+    pub cor: [u8; 3],
+    pub opacidade: u32,
+}
+
+impl Opcoes {
+    /// Cor de fundo das areas XAML: transparente, ou a matiz do material personalizado.
+    pub fn fundo_xaml(&self) -> String {
+        if self.personalizado && self.opacidade > 0 {
+            let a = (self.opacidade.min(100) * 255 / 100) as u8;
+            format!("#{a:02X}{:02X}{:02X}{:02X}", self.cor[0], self.cor[1], self.cor[2])
+        } else {
+            "#00000000".into()
+        }
+    }
 }
 
 /// Lido no maximo a cada 2 s.
@@ -347,8 +362,20 @@ pub(crate) fn tema() -> Opcoes {
         bloco.find(&chave).and_then(|i| bloco[i + chave.len()..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(padrao)
     };
     let fundo = if bloco.contains("\"MicaAlt\"") { 4 } else if bloco.contains("\"Mica\"") { 2 } else { 3 };
+    let cor = {
+        let chave = "\"material_cor\":[";
+        bloco
+            .find(chave)
+            .and_then(|i| {
+                let v: Vec<u8> = bloco[i + chave.len()..].split(']').next()?.split(',').filter_map(|n| n.parse().ok()).collect();
+                (v.len() == 3).then(|| [v[0], v[1], v[2]])
+            })
+            .unwrap_or([32, 32, 40])
+    };
+    // Tema so vale com o Taskbar Z aberto: fechou (ou caiu), o Explorer volta ao padrao.
+    let shell_vivo = unsafe { !FindWindowW(wide("TaskbarZ.Principal").as_ptr(), std::ptr::null()).is_null() };
     let v = Opcoes {
-        ativo: flag("ativo", false),
+        ativo: flag("ativo", false) && shell_vivo,
         fundo,
         escuro: flag("escuro", true),
         barras_transparentes: flag("barras_transparentes", true),
@@ -357,6 +384,9 @@ pub(crate) fn tema() -> Opcoes {
         cabecalho_vidro: flag("cabecalho_vidro", true),
         divisoria_oculta: flag("divisoria_oculta", true),
         intensidade: numero("intensidade_selecao", 100).clamp(25, 300),
+        personalizado: bloco.contains("\"Personalizado\""),
+        cor,
+        opacidade: numero("material_opacidade", 35).min(100),
     };
     *c = Some((std::time::Instant::now(), v));
     v
@@ -548,7 +578,9 @@ unsafe fn valor_xaml(e: &Estilo, dp: *mut c_void) -> Result<*mut c_void, String>
         "Microsoft.UI.Xaml.Shapes.Shape" => "Rectangle",
         _ => "Grid",
     };
-    let xaml = format!("<{dono} xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" {}=\"{}\"/>", e.propriedade, e.valor);
+    // Fundo "transparente" das barras vira a matiz do material personalizado, se houver.
+    let valor = if e.valor == "#00000000" { tema().fundo_xaml() } else { e.valor.to_string() };
+    let xaml = format!("<{dono} xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" {}=\"{}\"/>", e.propriedade, valor);
     unsafe {
         let nome: Vec<u16> = "Microsoft.UI.Xaml.Markup.XamlReader".encode_utf16().collect();
         let mut hs = std::ptr::null_mut();
@@ -675,6 +707,9 @@ unsafe fn cobrir_divisoria(topo: HWND) {
     let mut achados: (HWND, HWND) = (std::ptr::null_mut(), std::ptr::null_mut());
     unsafe { EnumChildWindows(topo, Some(cb), (&raw mut achados) as LPARAM) };
     let (arvore, lista) = achados;
+    if !arvore.is_null() {
+        unsafe { vidro_na_arvore(arvore) };
+    }
     if arvore.is_null() || lista.is_null() {
         return;
     }
@@ -694,6 +729,107 @@ unsafe fn cobrir_divisoria(topo: HWND) {
         let mut p = [POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom }];
         windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), pai, p.as_mut_ptr(), 2);
         SetWindowPos(lista, std::ptr::null_mut(), p[0].x, p[0].y, p[1].x - p[0].x, p[1].y - p[0].y, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+// ------------------------------------------------------------------ rolagem da lateral
+
+/// A barra de rolagem da arvore (a faixa preta ao lado dos alfinetes) vira vidro: o trilho
+/// some e fica so um fio translucido no lugar do polegar. A arvore tambem ganha 8 px de folga
+/// na direita, para os alfinetes nao encostarem na borda.
+unsafe fn vidro_na_arvore(caixa: HWND) {
+    unsafe extern "system" fn cb(h: HWND, _: LPARAM) -> BOOL {
+        if classe(h) == "SysTreeView32" {
+            unsafe {
+                if windows_sys::Win32::UI::Shell::SetWindowSubclass(h, Some(sub_arvore), 0x7A45, 0) != 0
+                    && GetPropW(h, wide("TaskbarZ.Folga").as_ptr()).is_null()
+                {
+                    SetPropW(h, wide("TaskbarZ.Folga").as_ptr(), 1 as HANDLE);
+                    // Recalcula a area nao-cliente (a folga entra no WM_NCCALCSIZE).
+                    SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                }
+            }
+        }
+        1
+    }
+    unsafe { EnumChildWindows(caixa, Some(cb), 0) };
+}
+
+fn folga_arvore(h: HWND) -> i32 {
+    // GetDeviceCaps(LOGPIXELSX) da janela: o DPI do monitor dela (Explorer e per-monitor v2).
+    let dc = unsafe { windows_sys::Win32::Graphics::Gdi::GetDC(h) };
+    let dpi = unsafe { windows_sys::Win32::Graphics::Gdi::GetDeviceCaps(dc, 88) }.max(96);
+    unsafe { windows_sys::Win32::Graphics::Gdi::ReleaseDC(h, dc) };
+    8 * dpi / 96
+}
+
+unsafe extern "system" fn sub_arvore(h: HWND, msg: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    if msg == WM_NCDESTROY {
+        unsafe { RemoveWindowSubclass(h, Some(sub_arvore), id) };
+        return unsafe { DefSubclassProc(h, msg, w, l) };
+    }
+    let r = unsafe { DefSubclassProc(h, msg, w, l) };
+    if !tema_ativo() {
+        return r;
+    }
+    match msg {
+        WM_NCCALCSIZE if w != 0 => unsafe {
+            let p = &mut *(l as *mut NCCALCSIZE_PARAMS);
+            p.rgrc[0].right -= folga_arvore(h);
+        },
+        WM_NCPAINT | WM_PAINT | WM_VSCROLL | WM_MOUSEWHEEL | WM_NCMOUSEMOVE | WM_NCMOUSELEAVE | WM_NCLBUTTONDOWN | WM_NCLBUTTONUP | WM_TIMER | WM_SIZE | 0x02A3
+        | WM_KEYDOWN => unsafe { pintar_rolagem(h) },
+        _ => {}
+    }
+    r
+}
+
+/// Pinta por cima da area nao-cliente da direita (folga + barra de rolagem): preto (= vidro,
+/// alfa 0) e um fio arredondado translucido onde esta o polegar.
+unsafe fn pintar_rolagem(h: HWND) {
+    unsafe {
+        let mut rj = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(h, &mut rj);
+        GetClientRect(h, &mut rc);
+        let mut p = [POINT { x: rc.left, y: rc.top }, POINT { x: rc.right, y: rc.bottom }];
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), p.as_mut_ptr(), 2);
+        // Coordenadas da janela (origem no canto dela).
+        let faixa = RECT { left: p[1].x - rj.left, top: 0, right: rj.right - rj.left, bottom: rj.bottom - rj.top };
+        if faixa.right - faixa.left <= 0 {
+            return;
+        }
+        let dc = windows_sys::Win32::Graphics::Gdi::GetWindowDC(h);
+        if dc.is_null() {
+            return;
+        }
+        let preto = windows_sys::Win32::Graphics::Gdi::GetStockObject(windows_sys::Win32::Graphics::Gdi::BLACK_BRUSH);
+        let ok = windows_sys::Win32::Graphics::Gdi::FillRect(dc, &faixa, preto);
+        // Mesma matiz da lateral (material personalizado), senao a folga vira um fio mais claro.
+        pintura::matiz(dc, &faixa);
+        if *pintura::DIAGNOSTICO {
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if N.fetch_add(1, Ordering::SeqCst) < 20 {
+                log(&format!("rolagem: faixa {},{}-{},{} ok={ok} janela {}x{}", faixa.left, faixa.top, faixa.right, faixa.bottom, rj.right - rj.left, rj.bottom - rj.top));
+            }
+        }
+        let mut sbi: SCROLLBARINFO = std::mem::zeroed();
+        sbi.cbSize = size_of::<SCROLLBARINFO>() as u32;
+        // OBJID_VSCROLL = -5; STATE_SYSTEM_INVISIBLE = 0x8000.
+        if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VSCROLL != 0
+            && GetScrollBarInfo(h, -5i32, &mut sbi) != 0
+            && sbi.rgstate[0] & 0x8000 == 0
+            && sbi.xyThumbBottom > sbi.xyThumbTop
+        {
+            let k = folga_arvore(h) as f32 / 8.0;
+            let larg = (3.0 * k).round() as i32;
+            let cx = (sbi.rcScrollBar.left + sbi.rcScrollBar.right) / 2 - rj.left;
+            let y0 = sbi.rcScrollBar.top - rj.top + sbi.xyThumbTop + (2.0 * k) as i32;
+            let y1 = sbi.rcScrollBar.top - rj.top + sbi.xyThumbBottom - (2.0 * k) as i32;
+            pintura::forma(dc, cx - larg / 2, y0, larg, (y1 - y0).max(larg), larg as f32 / 2.0, pintura::BRANCO, 90, 0, None);
+        }
+        windows_sys::Win32::Graphics::Gdi::ReleaseDC(h, dc);
     }
 }
 
@@ -866,13 +1002,179 @@ unsafe extern "system" fn aplicar_pendentes(_: HWND, _: u32, id: usize, _: u32) 
     for (cb, obj, estilos, n) in lista {
         let cb = unsafe { &*(cb as *const Callback) };
         let estilos = unsafe { std::slice::from_raw_parts(estilos as *const Estilo, n) };
+        // O valor de antes de cada estilo, para devolver exatamente ele ao desligar.
+        let originais: Vec<usize> = estilos.iter().map(|e| unsafe { valor_atual(obj as *mut c_void, e) } as usize).collect();
         for e in estilos {
             unsafe { cb.aplicar(obj as *mut c_void, e) };
+        }
+        // Guarda uma referencia fraca: da para desfazer (ClearValue) quando o Taskbar Z fechar
+        // sem segurar o elemento vivo depois que a janela some.
+        if let Some(fraca) = unsafe { referencia_fraca(obj as *mut c_void) } {
+            APLICADOS.with(|a| a.borrow_mut().push((fraca, cb as *const Callback as usize, estilos.as_ptr() as usize, n, originais)));
+        } else {
+            for o in originais {
+                unsafe { soltar(o as *mut c_void) };
+            }
         }
         unsafe { soltar(obj as *mut c_void) };
     }
     // O Explorer refaz a moldura enquanto monta a janela: estende o vidro de novo no fim.
     estender_vidro();
+    iniciar_vigia();
+}
+
+thread_local! {
+    /// (IWeakReference, callback, estilos, n, valores originais) do que foi mudado nesta thread.
+    static APLICADOS: std::cell::RefCell<Vec<(usize, usize, usize, usize, Vec<usize>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Estado do tema da ultima checagem nesta thread (None = vigia ainda nao rodou).
+    static ULTIMO: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+const IID_IWEAKREFERENCESOURCE: GUID = GUID::from_u128(0x00000038_0000_0000_c000_000000000046);
+
+unsafe fn referencia_fraca(obj: *mut c_void) -> Option<usize> {
+    let fonte = unsafe { qi(obj, &IID_IWEAKREFERENCESOURCE) };
+    if fonte.is_null() {
+        return None;
+    }
+    type Get = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+    let get: Get = unsafe { std::mem::transmute(metodo(fonte, 3)) };
+    let mut fraca = std::ptr::null_mut();
+    let hr = unsafe { get(fonte, &mut fraca) };
+    unsafe { soltar(fonte) };
+    (hr >= 0 && !fraca.is_null()).then_some(fraca as usize)
+}
+
+/// GetValue(dp) do elemento antes de mexer (com referencia; null se nao der).
+unsafe fn valor_atual(obj: *mut c_void, e: &Estilo) -> *mut c_void {
+    let dobj = unsafe { qi(obj, &IID_IDEPENDENCYOBJECT) };
+    if dobj.is_null() {
+        return std::ptr::null_mut();
+    }
+    let mut v = std::ptr::null_mut();
+    if let Ok(dp) = unsafe { dependency_property(e.dp) } {
+        type Get = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
+        let get: Get = unsafe { std::mem::transmute(metodo(dobj, 6)) };
+        unsafe {
+            if get(dobj, dp, &mut v) < 0 {
+                v = std::ptr::null_mut();
+            }
+            soltar(dp);
+        }
+    }
+    unsafe { soltar(dobj) };
+    v
+}
+
+/// IWeakReference::Resolve para IDependencyObject (null se o elemento ja morreu).
+unsafe fn resolver(fraca: usize) -> *mut c_void {
+    type Resolve = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
+    let f: Resolve = unsafe { std::mem::transmute(metodo(fraca as *mut c_void, 3)) };
+    let mut o = std::ptr::null_mut();
+    let hr = unsafe { f(fraca as *mut c_void, &IID_IDEPENDENCYOBJECT, &mut o) };
+    if hr < 0 { std::ptr::null_mut() } else { o }
+}
+
+/// Um timer por thread de janela do Explorer: a cada segundo ve se o tema continua valendo
+/// (config ligada e Taskbar Z aberto). Mudou: desfaz ou refaz tudo nesta thread.
+fn iniciar_vigia() {
+    thread_local!(static LIGADO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    if !LIGADO.with(|l| l.replace(true)) {
+        ULTIMO.with(|u| u.set(Some(tema_ativo())));
+        unsafe { SetTimer(std::ptr::null_mut(), 0, 1000, Some(vigiar)) };
+    }
+}
+
+unsafe extern "system" fn vigiar(_: HWND, _: u32, _: usize, _: u32) {
+    let ativo = tema_ativo();
+    if ULTIMO.with(|u| u.replace(Some(ativo))) == Some(ativo) {
+        return;
+    }
+    let r = std::panic::catch_unwind(|| unsafe { alternar_tema(ativo) });
+    if r.is_err() {
+        log("panico ao alternar o tema (ignorado)");
+    }
+}
+
+/// Desliga: tira cada valor posto (ClearValue), o vidro estendido, o material, a folga da
+/// lateral e repinta tudo com o tema original. Liga: aplica de novo.
+unsafe fn alternar_tema(ativo: bool) {
+    log(if ativo { "tema religado nesta thread" } else { "Taskbar Z fechado ou tema desligado: Explorer de volta ao padrao" });
+    let lista = APLICADOS.with(|a| a.borrow().clone());
+    let mut vivos = Vec::new();
+    for (fraca, cb, estilos, n, originais) in lista {
+        let obj = unsafe { resolver(fraca) };
+        if obj.is_null() {
+            unsafe { soltar(fraca as *mut c_void) };
+            for o in originais {
+                unsafe { soltar(o as *mut c_void) };
+            }
+            continue;
+        }
+        let estilos = unsafe { std::slice::from_raw_parts(estilos as *const Estilo, n) };
+        for (i, e) in estilos.iter().enumerate() {
+            if ativo {
+                unsafe { (*(cb as *const Callback)).aplicar(obj, e) };
+            } else if let Ok(dp) = unsafe { dependency_property(e.dp) } {
+                // Devolve o valor que o Explorer tinha; sem ele, so tira o nosso.
+                let original = originais.get(i).copied().unwrap_or(0) as *mut c_void;
+                unsafe {
+                    if original.is_null() {
+                        type Clear = unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT;
+                        let clear: Clear = std::mem::transmute(metodo(obj, 6 + 2));
+                        clear(obj, dp);
+                    } else {
+                        type Set = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT;
+                        let set: Set = std::mem::transmute(metodo(obj, 6 + 1));
+                        set(obj, dp, original);
+                    }
+                    soltar(dp);
+                }
+            }
+        }
+        unsafe { soltar(obj) };
+        vivos.push((fraca, cb, estilos.as_ptr() as usize, n, originais));
+    }
+    APLICADOS.with(|a| *a.borrow_mut() = vivos);
+    unsafe extern "system" fn cada(h: HWND, l: LPARAM) -> BOOL {
+        if classe(h) == "CabinetWClass" {
+            unsafe {
+                if l != 0 {
+                    vidro_na_janela(h);
+                    // Sem esperar a proxima troca de foco: moldura "ativa" ja (vidro sem foco).
+                    if tema().vidro_sem_foco {
+                        SendMessageW(h, WM_NCACTIVATE, 1, 0);
+                    }
+                } else {
+                    // Moldura volta a refletir o foco de verdade.
+                    SendMessageW(h, WM_NCACTIVATE, (GetForegroundWindow() == h) as WPARAM, 0);
+                    let zero = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 0, cyBottomHeight: 0 };
+                    DwmExtendFrameIntoClientArea(h, &zero);
+                    let auto: u32 = 0;
+                    DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE as u32, (&raw const auto).cast(), 4);
+                }
+                // Lateral recalcula a borda (sem a folga) e a lista volta ao lugar dela.
+                unsafe extern "system" fn moldura(f: HWND, _: LPARAM) -> BOOL {
+                    unsafe { SetWindowPos(f, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) };
+                    1
+                }
+                EnumChildWindows(h, Some(moldura), 0);
+                let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetClientRect(h, &mut r);
+                SendMessageW(h, WM_SIZE, 0, (((r.bottom & 0xFFFF) << 16) | (r.right & 0xFFFF)) as LPARAM);
+                windows_sys::Win32::Graphics::Gdi::RedrawWindow(
+                    h,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                    windows_sys::Win32::Graphics::Gdi::RDW_INVALIDATE | windows_sys::Win32::Graphics::Gdi::RDW_ERASE | windows_sys::Win32::Graphics::Gdi::RDW_FRAME | windows_sys::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                );
+            }
+        }
+        1
+    }
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(cada), ativo as LPARAM) };
+    // Temas reabertos pelos ganchos (que agora deixam passar o desenho original).
+    pintura::recarregar_temas();
 }
 
 /// IXamlDiagnostics::GetInitializationData (8a entrada da vtable, depois do IUnknown).

@@ -1,6 +1,5 @@
-//! Tema proprio do Taskbar Z para o Explorador de Arquivos, no espirito do "Translucent
-//! Explorer11" do Windows 11 File Explorer Styling Guide: fundo de acrilico (ou Mica) atras da
-//! janela inteira, modo escuro, cantos redondos e borda fina de vidro. Tudo pelo DWM, de fora
+//! Tema Liquid Glass proprio do Taskbar Z para o Explorador de Arquivos: fundo de acrilico
+//! (ou Mica) atras da janela inteira, modo escuro, cantos redondos e borda fina de vidro. Tudo pelo DWM, de fora
 //! do Explorer (sem injetar nada nele): quando o tema e desligado ou o Taskbar Z sai, cada
 //! janela volta ao padrao.
 
@@ -36,17 +35,29 @@ fn aplicar(h: HWND, t: &ExplorerTema) {
     definir(h, DWMWA_USE_IMMERSIVE_DARK_MODE, t.escuro as u32);
     let fundo = match t.efeito {
         EfeitoExplorer::Mica => 2,
-        EfeitoExplorer::Acrilico => 3,
+        EfeitoExplorer::Acrilico | EfeitoExplorer::Personalizado => 3,
         EfeitoExplorer::MicaAlt => 4,
     };
     definir(h, DWMWA_SYSTEMBACKDROP_TYPE, fundo);
     definir(h, DWMWA_WINDOW_CORNER_PREFERENCE, if t.cantos_redondos { 2 } else { 3 });
     // Aro de vidro: cinza claro no escuro, quase branco no claro (o DWM nao aceita alfa aqui).
-    let borda = if !t.borda_vidro { COR_PADRAO } else if t.escuro { 0x0058_5858 } else { 0x00E8_E8E8 };
+    let borda = if !t.borda_vidro {
+        COR_PADRAO
+    } else if t.efeito == EfeitoExplorer::Personalizado {
+        // Aro na cor do material, clareado (COLORREF = 0x00BBGGRR).
+        let [r, g, b] = t.material_cor.map(|c| (c as u32 + (255 - c as u32) * 2 / 5).min(255));
+        (b << 16) | (g << 8) | r
+    } else if t.escuro {
+        0x0058_5858
+    } else {
+        0x00E8_E8E8
+    };
     definir(h, DWMWA_BORDER_COLOR, borda);
 }
 
 fn reverter(h: HWND) {
+    // Tudo como o Windows deixa: modo de cor do sistema, material automatico, canto e borda padrao.
+    definir(h, DWMWA_USE_IMMERSIVE_DARK_MODE, super::sistema_escuro() as u32);
     definir(h, DWMWA_SYSTEMBACKDROP_TYPE, 0);
     definir(h, DWMWA_WINDOW_CORNER_PREFERENCE, 0);
     definir(h, DWMWA_BORDER_COLOR, COR_PADRAO);
@@ -131,14 +142,19 @@ type Ixde = unsafe extern "system" fn(*const u16, u32, *const u16, *const u16, w
 
 fn injetar_agora(pid: u32) -> Result<(), String> {
     use super::wide;
-    let dll = copia_da_dll()?;
-    // Uma versao so da DLL por Explorer: duas sessoes de diagnostico se atrapalham. Depois de
-    // atualizar o Taskbar Z, a nova so entra quando o Explorer reinicia.
-    let nome = dll.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if let Some(outra) = modulos(pid).into_iter().find(|m| m.contains("taskbarz_explorer-") && !m.ends_with(&nome)) {
-        crate::config::log(&format!("tema do Explorer: versao antiga carregada ({outra}); reinicie o Explorer para atualizar"));
-        return Ok(());
-    }
+    let nova = copia_da_dll()?;
+    // Uma versao so da DLL por Explorer: duas versoes no mesmo processo se atrapalham. Se ja
+    // ha uma (de antes de atualizar o Taskbar Z), as janelas novas continuam ligadas a ela
+    // (senao abririam sem tema); a nova entra quando o Explorer reiniciar.
+    let nome = nova.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let dll = match modulos(pid).into_iter().find(|m| m.contains("taskbarz_explorer-") && !m.ends_with(&nome)) {
+        Some(antiga) => {
+            static AVISADO: std::sync::Once = std::sync::Once::new();
+            AVISADO.call_once(|| crate::config::log(&format!("tema do Explorer: usando a versao ja carregada ({antiga}) ate o Explorer reiniciar")));
+            std::path::PathBuf::from(antiga)
+        }
+        None => nova,
+    };
     let dll_w = wide(&dll);
     let vazio = wide("");
     let mut ligadas = 0;
@@ -246,6 +262,15 @@ fn copia_da_dll() -> Result<std::path::PathBuf, String> {
     let destino = pasta.join(format!("taskbarz_explorer-{carimbo}-{}.dll", meta.len()));
     if !destino.exists() {
         std::fs::copy(&origem, &destino).map_err(|e| e.to_string())?;
+        // Copias de versoes anteriores: apaga as que nenhum Explorer esta usando (as em uso
+        // falham ao apagar e ficam para a proxima).
+        if let Ok(d) = std::fs::read_dir(&pasta) {
+            for e in d.flatten() {
+                if e.path() != destino && e.file_name().to_string_lossy().starts_with("taskbarz_explorer-") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
     }
     Ok(destino)
 }

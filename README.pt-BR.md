@@ -1,0 +1,169 @@
+<p align="right"><a href="README.md">English</a> · <b>Português</b></p>
+
+<p align="center">
+  <img src="assets/readme/cover.png" alt="Taskbar Z — barra de menus e dock estilo macOS em Liquid Glass no lugar da barra de tarefas do Windows 11" width="100%">
+</p>
+
+<h1 align="center">Taskbar Z</h1>
+
+<p align="center">
+  <b>Barra de menus e dock em Liquid Glass para Windows 11.</b><br>
+  Substituto gratuito e de código aberto da barra de tarefas do Windows 11, com barra de menus no estilo do macOS, dock animada e Explorador de Arquivos de vidro, pensado para vários monitores.
+</p>
+
+<p align="center">
+  <a href="https://github.com/asguth/taskbar-z/releases/latest"><img alt="Última versão" src="https://img.shields.io/github/v/release/asguth/taskbar-z?include_prereleases&style=for-the-badge&color=0A84FF"></a>
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?style=for-the-badge&logo=windows11&logoColor=white">
+  <img alt="Feito em Rust" src="https://img.shields.io/badge/Rust-2024-B7410E?style=for-the-badge&logo=rust&logoColor=white">
+  <a href="LICENSE"><img alt="Licença GPL-3.0" src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-34C759?style=for-the-badge"></a>
+  <a href="https://github.com/asguth/taskbar-z/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/asguth/taskbar-z/total?style=for-the-badge&color=8E8E93"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/asguth/taskbar-z/releases/latest"><b>⬇ Baixar para Windows 11</b></a> ·
+  <a href="#recursos">Recursos</a> ·
+  <a href="#instalação">Instalação</a> ·
+  <a href="#perguntas-frequentes">Perguntas</a> ·
+  <a href="https://github.com/asguth/taskbar-z/issues/new">Reportar erro</a>
+</p>
+
+---
+
+## Por que o Taskbar Z?
+
+O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menus e uma dock inspiradas no macOS. O visual segue o **Liquid Glass** da Apple: desfoque real do DWM, lente clara no topo e aro especular em cada superfície de vidro. É um app nativo em Rust, sem Electron e sem navegador rodando por trás, e não depende de Windhawk nem de carregadores de mods.
+
+- 🪟 **Barra de menus no topo**, com os menus reais do app em foco, ícones de status e calendário no relógio.
+- 🚀 **Dock embaixo** (ou na esquerda ou na direita), com lupa, miniaturas ao vivo das janelas e fixar arrastando.
+- 🗂 **Explorador de Arquivos de vidro**: acrílico, Mica ou um material personalizado na janela inteira.
+- 🖥 **Feito para vários monitores**: escolha quais telas têm barra e dock, e cada dock com as janelas da própria tela.
+- 🌎 **Português, English e Español**, ou o idioma do Windows.
+- 🔒 **Sempre reversível**: fechou o Taskbar Z, a barra do Windows, o cursor e o Explorador voltam ao padrão de fábrica, até depois de um crash.
+
+<p align="center">
+  <img src="assets/readme/desktop.png" alt="Taskbar Z no Windows 11: barra de menus de vidro, dock e Explorador de Arquivos translúcido" width="100%">
+</p>
+
+## Recursos
+
+### Barra de menus
+- **Menu Z**: Sobre este PC, Configurações, Microsoft Store, Gerenciador de Tarefas, Suspender, Reiniciar, Desligar, Bloquear e Sair da Conta.
+- **Nome e menus do app em foco** (Arquivo, Editar, Visualizar, Janela, Ajuda). Apps Win32 clássicos mostram o **menu nativo de verdade**.
+- **Ícones de status**:
+  - Rede, com botão de ligar e desligar.
+  - Monitores, com brilho DDC/CI por monitor, projeção e modo escuro.
+  - Energia, com planos de energia e bateria.
+  - Som, com volume, mudo e saída. A roda do mouse em cima do ícone muda o volume.
+  - Área de notificação, idioma do teclado e Mouse Hider.
+- **Central de Controle**: Wi-Fi, Bluetooth, Hotspot, Não Perturbe, brilho, volume, microfone e mídia tocando.
+- **Calendário**: aparece ao parar o mouse no relógio. Com um menu aberto, passar por outro item troca de menu, como no macOS.
+
+### Dock
+- Botão Iniciar, apps fixados, apps abertos com indicador e Lixeira.
+- **Lupa**, nome ao passar o mouse e **miniaturas ao vivo das janelas**.
+- **Fixar e organizar**:
+  - Arraste para reordenar, ou para fora para desafixar.
+  - Solte arquivos do Explorador para fixar.
+  - Separadores pelo clique direito.
+- Menu de contexto: Executar de novo, Executar como administrador, Opções, menu do próprio programa, Manter na Dock e Encerrar.
+- Posição: embaixo, esquerda ou direita. Comportamento: **Fixa** (reserva espaço), **Auto-ocultar** ou **Sobreposta**. Some sozinha com app em tela cheia.
+
+### Explorador de Arquivos em Liquid Glass
+- Acrílico, Mica, Mica Alt ou **material personalizado** com a sua cor e força. Dá para salvar e reusar.
+- Faixa de comandos, endereço, Início, Galeria e detalhes transparentes, com cabeçalho das colunas em vidro.
+- **Seleção em pílula de vidro** com aro na lateral e na lista, e barra de rolagem translúcida.
+- Tudo volta ao normal no instante em que o Taskbar Z fecha.
+
+### E mais
+- **Mouse Hider** embutido (desligado por padrão): esconde o cursor parado, com atalho global para esconder na hora.
+- **Preferências** em janela de vidro com prévia ao vivo: a dock e a barra aparecem enquanto você mexe nos sliders.
+- **Tutorial de primeira abertura**, que dá para rever em Geral.
+- **Backup das personalizações**: cópia automática antes de cada atualização, e exportar e importar.
+- **Atualização automática** pelas releases do GitHub.
+- **Serviço do Windows** opcional, que reabre o Taskbar Z a cada logon e depois de um erro.
+
+<p align="center">
+  <img src="assets/readme/preferences.png" alt="Janela de Preferências do Taskbar Z com idioma, inicialização e serviço do Windows" width="720">
+</p>
+
+## Instalação
+
+1. Baixe o **`TaskbarZ-Setup-<versão>.exe`** da [última release](https://github.com/asguth/taskbar-z/releases/latest).
+2. Rode. Ele instala só para o seu usuário (sem administrador) em `%LocalAppData%\Programs\TaskbarZ`, cria o atalho no Menu Iniciar e abre com o Windows.
+3. O Taskbar Z abre com um tutorial curto. Dá para pular.
+
+**Desinstalar:** Configurações → Aplicativos → Aplicativos instalados → Taskbar Z → Desinstalar.
+**Voltar para a barra do Windows a qualquer momento:** botão direito na barra de menus → **Sair do Taskbar Z**.
+
+### Requisitos
+- **Windows 11** (22H2 ou mais novo).
+- 64 bits (x64).
+
+## Perguntas frequentes
+
+<details>
+<summary><b>Funciona no Windows 10?</b></summary>
+
+O Taskbar Z é feito para o **Windows 11**. Ele usa os materiais do DWM do Windows 11 (Mica, fundo acrílico, cantos arredondados) e o Explorador de Arquivos do Windows 11.
+</details>
+
+<details>
+<summary><b>É seguro? Meu antivírus acusou.</b></summary>
+
+O Taskbar Z é código aberto (GPL-3.0), e cada versão é compilada a partir deste repositório. Para aplicar o tema no Explorador por dentro, ele carrega uma DLL pequena no Explorer pela API oficial de diagnóstico do XAML (o mesmo mecanismo das ferramentas de desenvolvedor). Algumas heurísticas de antivírus desconfiam desse padrão. Se o seu acusar um falso positivo, [abra uma issue](https://github.com/asguth/taskbar-z/issues/new) com o nome do antivírus para reportarmos ao fabricante.
+</details>
+
+<details>
+<summary><b>Como volto para a barra de tarefas original?</b></summary>
+
+Feche o Taskbar Z (botão direito na barra → Sair do Taskbar Z). A barra do Windows, o cursor e o Explorador voltam ao padrão sozinhos. Em emergência, rode `TaskbarZ.exe --restaurar`.
+</details>
+
+<details>
+<summary><b>Uma atualização apaga minhas personalizações?</b></summary>
+
+Não. Elas ficam em `%AppData%\TaskbarZ`, fora da pasta do programa. Antes de uma versão nova gravar a configuração, a anterior vai para `%AppData%\TaskbarZ\backups`. Dá também para exportar e importar em Preferências → Geral.
+</details>
+
+<details>
+<summary><b>Quais idiomas existem?</b></summary>
+
+Português (Brasil), English e Español. Por padrão o Taskbar Z segue o idioma de exibição do Windows; dá para trocar em Preferências → Geral → Idioma.
+</details>
+
+## Compilar
+
+```powershell
+# Precisa do Rust (stable, edition 2024) e do toolchain MSVC
+cargo build --release -p taskbar-z -p taskbarz-explorer
+.\target\release\TaskbarZ.exe              # o shell (barra + dock)
+.\target\release\TaskbarZ.exe --config     # Preferências
+.\target\release\TaskbarZ.exe --sair       # fecha e devolve a barra do Windows
+.\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe
+```
+
+Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenhado em código: `TaskbarZ.exe --makeicon assets/TaskbarZ.ico`.
+
+### Estrutura
+| Caminho | O que é |
+|---|---|
+| `src/shell` | Barra de menus, dock, menus e miniaturas (Win32 + tiny-skia) |
+| `src/preferencias.rs` | Janela de Preferências (egui) |
+| `src/i18n.rs` | Idiomas (português como fonte, inglês e espanhol) |
+| `explorer-tap` | DLL que aplica o tema no Explorador por dentro |
+| `instalador` | Instalador por usuário com atualização automática |
+
+## Limites conhecidos
+- A lista da bandeja vem do registro da área de notificação do Windows 11. Os ícones da bandeja em si não são reproduzidos.
+- Brilho só em monitores com DDC/CI (normalmente os externos).
+- Wi-Fi e Bluetooth dependem da API de rádios do Windows e aparecem como "Indisponível" sem permissão.
+
+## Contribuir
+
+Relatos de erro e ideias são bem-vindos: [abra uma issue](https://github.com/asguth/taskbar-z/issues/new). No app, **Preferências → Sobre → Reportar erro** já preenche a versão do Taskbar Z e do Windows.
+
+## Licença
+
+[GNU GPL v3](LICENSE). Ícones da [Phosphor](https://phosphoricons.com) (MIT, `assets/icones/LICENSE-phosphor`).
+
+<sub>Palavras-chave: substituto da barra de tarefas do Windows 11, barra de menus do macOS no Windows, dock do macOS para Windows 11, tema Liquid Glass para Windows, Explorador de Arquivos transparente, Explorer acrílico, Mica, barra de tarefas transparente, multi-monitor, app em Rust, código aberto.</sub>

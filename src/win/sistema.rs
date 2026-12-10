@@ -84,13 +84,13 @@ pub fn confirmar(titulo: &str, texto: &str) -> bool {
 }
 
 pub fn reiniciar() {
-    if confirmar("Reiniciar", "Reiniciar o computador agora?") {
+    if confirmar(crate::i18n::tr("Reiniciar"), crate::i18n::tr("Reiniciar o computador agora?")) {
         abrir_com("shutdown.exe", "/r /t 0");
     }
 }
 
 pub fn desligar() {
-    if confirmar("Desligar", "Desligar o computador agora?") {
+    if confirmar(crate::i18n::tr("Desligar"), crate::i18n::tr("Desligar o computador agora?")) {
         abrir_com("shutdown.exe", "/s /t 0");
     }
 }
@@ -143,6 +143,64 @@ pub fn rede() -> Rede {
         p = a.Next;
     }
     Rede::default()
+}
+
+fn arquivo_rede_desligada() -> std::path::PathBuf {
+    crate::config::pasta().join("rede-desligada.txt")
+}
+
+/// A rede foi desligada pelo Taskbar Z (e ainda nao religada)?
+pub fn rede_desligada() -> bool {
+    arquivo_rede_desligada().exists()
+}
+
+/// Desliga (ou religa) os adaptadores de rede conectados, como o botao do adaptador em
+/// Configuracoes. Desligar um adaptador pede administrador (UAC). Os nomes desligados ficam
+/// guardados para o religar devolver exatamente os mesmos.
+pub fn alternar_rede() {
+    let arq = arquivo_rede_desligada();
+    if let Ok(t) = std::fs::read_to_string(&arq) {
+        let nomes: Vec<&str> = t.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let cmd = nomes.iter().map(|n| format!("netsh interface set interface name=\"{n}\" admin=enabled")).collect::<Vec<_>>().join(" & ");
+        if !cmd.is_empty() && super::abrir_admin_oculto("cmd.exe", &format!("/c {cmd}")) {
+            let _ = std::fs::remove_file(&arq);
+        }
+        return;
+    }
+    let nomes = adaptadores_conectados();
+    if nomes.is_empty() {
+        return;
+    }
+    let cmd = nomes.iter().map(|n| format!("netsh interface set interface name=\"{n}\" admin=disabled")).collect::<Vec<_>>().join(" & ");
+    if super::abrir_admin_oculto("cmd.exe", &format!("/c {cmd}")) {
+        let _ = std::fs::create_dir_all(crate::config::pasta());
+        let _ = std::fs::write(&arq, nomes.join("\r\n"));
+    }
+}
+
+/// Nomes (FriendlyName) dos adaptadores fisicos/Wi-Fi com gateway, os que levam a internet.
+fn adaptadores_conectados() -> Vec<String> {
+    let mut tam: u32 = 32 * 1024;
+    let mut buf = vec![0u8; tam as usize];
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
+    let mut r = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, null(), buf.as_mut_ptr().cast(), &mut tam) };
+    if r == ERROR_BUFFER_OVERFLOW {
+        buf = vec![0u8; tam as usize];
+        r = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, null(), buf.as_mut_ptr().cast(), &mut tam) };
+    }
+    let mut v = Vec::new();
+    if r != 0 {
+        return v;
+    }
+    let mut p = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+    while !p.is_null() {
+        let a = unsafe { &*p };
+        if a.OperStatus == 1 && a.IfType != 24 && !a.FirstGatewayAddress.is_null() {
+            v.push(unsafe { super::de_wide(std::slice::from_raw_parts(a.FriendlyName, 256)) });
+        }
+        p = a.Next;
+    }
+    v
 }
 
 /// O que o proprio Windows acha da conectividade (o mesmo do icone da bandeja dele).

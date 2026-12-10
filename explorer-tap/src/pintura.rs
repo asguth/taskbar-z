@@ -163,11 +163,15 @@ pub fn instalar() {
         ORIG_GDIP.store(original("gdiplus.dll", "GdipFillRectangleI"), Ordering::SeqCst);
         for nome in ["ExplorerFrame.dll", "dui70.dll", "duser.dll", "comctl32.dll", "shell32.dll", "windows.storage.dll"] {
             let h = modulo(nome);
+            // So os dois que mudam a pintura (fundo cinza -> vidro). Os de BitBlt, PatBlt e
+            // GDI+ so serviam para o log e ficam restritos ao modo diagnostico.
             m += trocar_import(h, "ExtTextOutW", gancho_eto as usize);
-            m += trocar_import(h, "BitBlt", gancho_bitblt as usize);
-            m += trocar_import(h, "GdipFillRectangleI", gancho_gdip as usize);
             m += trocar_import(h, "FillRect", gancho_fillrect as usize);
-            m += trocar_import(h, "PatBlt", gancho_patblt as usize);
+            if *DIAGNOSTICO {
+                m += trocar_import(h, "BitBlt", gancho_bitblt as usize);
+                m += trocar_import(h, "GdipFillRectangleI", gancho_gdip as usize);
+                m += trocar_import(h, "PatBlt", gancho_patblt as usize);
+            }
         }
         if *DIAGNOSTICO {
             ORIG_GTC.store(original("uxtheme.dll", "GetThemeColor"), Ordering::SeqCst);
@@ -314,14 +318,15 @@ unsafe extern "system" fn gancho_dtb(tema: HTHEME, hdc: HDC, parte: i32, estado:
     let o = crate::tema();
     if arvore && parte == TVP_TREEITEM && !r.is_null() && o.ativo && o.pilula_lateral {
         // 2 hover, 3 selecionado, 4 desabilitado, 5 selecionado sem foco, 6 hover selecionado.
+        // (preenchimento, aro): selecionado ganha o aro fino de vidro, como na lista.
         let alfa = match estado {
-            2 => Some(22u32),
-            3 | 6 => Some(46),
-            5 => Some(34),
+            2 => Some((22u32, 0u32)),
+            3 | 6 => Some((46, 56)),
+            5 => Some((34, 40)),
             _ => None,
         };
-        if let Some(a) = alfa
-            && unsafe { pilula(hdc, &*r, if clip.is_null() { None } else { Some(&*clip) }, forca(a, o.intensidade)) }
+        if let Some((a, b)) = alfa
+            && unsafe { pilula(hdc, &*r, if clip.is_null() { None } else { Some(&*clip) }, forca(a, o.intensidade), forca(b, o.intensidade)) }
         {
             return 0;
         }
@@ -350,6 +355,20 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
     if o.divisoria_oculta && nome.ends_with("previewpane") && parte == 3 {
         return Some(0);
     }
+    // Itens da lista (Detalhes, Icones...): no lugar do retangulo opaco do tema escuro, a mesma
+    // pilula de vidro da lateral, com aro no selecionado. LVP_LISTITEM = 1.
+    if o.pilula_lateral && parte == 1 && (nome.contains("listview") || nome == "itemsview") && !nome.contains("header") {
+        let par = match estado {
+            1 => return Some(0),
+            2 => (22u32, 18u32),
+            3 => (40, 60),
+            5 => (30, 40),
+            6 => (52, 70),
+            _ => return None,
+        };
+        unsafe { pilula(hdc, r, clip, forca(par.0, o.intensidade), forca(par.1, o.intensidade)) };
+        return Some(0);
+    }
     if o.cabecalho_vidro && (nome.ends_with("itemsview::header") || nome == "header") {
         match parte {
             // Fundo da faixa inteira.
@@ -358,7 +377,7 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
             1 => {
                 let (w, h) = (r.right - r.left, r.bottom - r.top);
                 if w > 2 && h > 2 {
-                    unsafe { forma(hdc, r.right - 1, r.top + h / 4, 1, h / 2, 0.0, forca(28, 100), clip) };
+                    unsafe { forma(hdc, r.right - 1, r.top + h / 4, 1, h / 2, 0.0, BRANCO, forca(28, 100), 0, clip) };
                 }
                 let a = match (estado - 1) % 3 {
                     1 => Some(22),
@@ -366,7 +385,7 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
                     _ => None,
                 };
                 if let Some(a) = a {
-                    unsafe { pilula(hdc, r, clip, forca(a, o.intensidade)) };
+                    unsafe { pilula(hdc, r, clip, forca(a, o.intensidade), 0) };
                 }
                 return Some(0);
             }
@@ -380,7 +399,7 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
 
 /// Pilula branca translucida (alfa `a`) arredondada: rasterizada num DIB proprio com alfa
 /// premultiplicado e composta com AlphaBlend (vale para DIB ou bitmap compativel).
-unsafe fn pilula(hdc: HDC, r: &RECT, clip: Option<&RECT>, a: u8) -> bool {
+unsafe fn pilula(hdc: HDC, r: &RECT, clip: Option<&RECT>, a: u8, borda: u8) -> bool {
     let alt = (r.bottom - r.top) as f32;
     // Recuo do Windows 11: 4 px dos lados e 2 em cima/embaixo, na escala do item (32 = 100%).
     let k = (alt / 32.0).max(0.75);
@@ -391,11 +410,14 @@ unsafe fn pilula(hdc: HDC, r: &RECT, clip: Option<&RECT>, a: u8) -> bool {
         return false;
     }
     let raio = (h as f32 / 2.0).min(8.0 * k);
-    unsafe { forma(hdc, x0, y0, w, h, raio, a, clip) }
+    unsafe { forma(hdc, x0, y0, w, h, raio, BRANCO, a, borda, clip) }
 }
 
-/// Retangulo branco translucido (alfa `a`, cantos de raio `raio`) composto com AlphaBlend.
-unsafe fn forma(hdc: HDC, x0: i32, y0: i32, w: i32, h: i32, raio: f32, a: u8, clip: Option<&RECT>) -> bool {
+pub const BRANCO: [u8; 3] = [255, 255, 255];
+
+/// Retangulo translucido de cor `cor` (alfa `a`, cantos de raio `raio`) com um aro branco de
+/// 1 px (alfa `borda`, 0 = sem aro), composto com AlphaBlend.
+pub unsafe fn forma(hdc: HDC, x0: i32, y0: i32, w: i32, h: i32, raio: f32, cor: [u8; 3], a: u8, borda: u8, clip: Option<&RECT>) -> bool {
     if w <= 0 || h <= 0 {
         return false;
     }
@@ -408,17 +430,26 @@ unsafe fn forma(hdc: HDC, x0: i32, y0: i32, w: i32, h: i32, raio: f32, a: u8, cl
             return false;
         }
         let px = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
-        let af = a as f32 / 255.0;
+        let (af, bf) = (a as f32 / 255.0, borda as f32 / 255.0);
         let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        // Cobertura de um retangulo arredondado (meia largura/altura, raio) no ponto.
+        let cobertura = |x: f32, y: f32, mx: f32, my: f32, r: f32| {
+            let qx = (x - cx).abs() - (mx - r);
+            let qy = (y - cy).abs() - (my - r);
+            let fora = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            if r <= 0.0 && qx <= 0.0 && qy <= 0.0 { 1.0 } else { (0.5 - fora).clamp(0.0, 1.0) }
+        };
         for y in 0..h {
             for x in 0..w {
-                let qx = (x as f32 + 0.5 - cx).abs() - (cx - raio);
-                let qy = (y as f32 + 0.5 - cy).abs() - (cy - raio);
-                let fora = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - raio;
-                let cobre = if raio <= 0.0 { 1.0 } else { (0.5 - fora).clamp(0.0, 1.0) };
-                let v = (cobre * af * 255.0).round() as u8;
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let tudo = cobertura(fx, fy, cx, cy, raio.max(0.0));
+                let miolo = if borda > 0 { cobertura(fx, fy, cx - 1.0, cy - 1.0, (raio - 1.0).max(0.0)) } else { tudo };
+                let (fa, ba) = (miolo * af, (tudo - miolo).max(0.0) * bf);
+                let alfa = (fa + ba).min(1.0);
+                // Alfa premultiplicado: cor do miolo + branco do aro.
+                let canal = |c: u8| ((c as f32 * fa + 255.0 * ba).min(255.0 * alfa)).round() as u8;
                 let i = ((y * w + x) * 4) as usize;
-                px[i..i + 4].copy_from_slice(&[v, v, v, v]);
+                px[i..i + 4].copy_from_slice(&[canal(cor[2]), canal(cor[1]), canal(cor[0]), (alfa * 255.0).round() as u8]);
             }
         }
         let mem = CreateCompatibleDC(hdc);
@@ -473,8 +504,54 @@ unsafe extern "system" fn gancho_fillrect(hdc: HDC, r: *const RECT, pincel: HBRU
             "?".into()
         };
         talvez_logar("FillRect", hdc, q.left, q.top, q.right - q.left, q.bottom - q.top, &cor);
+        let solido = (pincel as usize) >= 64 && lb.lbStyle == BS_SOLID;
+        let (w, h) = (q.right - q.left, q.bottom - q.top);
+        // O tema escuro enche a lista, a lateral e a barra de status de cinza quase preto
+        // (#191919, #131313, #1C1C1C). Sobre o vidro isso vira uma camada cinza por cima do
+        // acrilico; preto puro (alfa 0) deixa o vidro aparecer de verdade.
+        if solido && w >= 24 && h >= 16 && quase_preto(lb.lbColor) && crate::tema().ativo && crate::tema().barras_transparentes {
+            let r0 = unsafe { f(hdc, r, GetStockObject(BLACK_BRUSH)) };
+            unsafe { tingir(hdc, q) };
+            return r0;
+        }
     }
     unsafe { f(hdc, r, pincel) }
+}
+
+/// Cinza neutro bem escuro (o fundo do tema escuro do Explorer), COLORREF 0x00BBGGRR.
+fn quase_preto(c: u32) -> bool {
+    let (r, g, b) = (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
+    r.max(g).max(b) <= 0x24 && r.max(g).max(b) - r.min(g).min(b) <= 6
+}
+
+/// Material personalizado: o fundo preto (= vidro puro, alfa 0) da lateral e da lista ganha a
+/// matiz escolhida, com alfa de verdade (igual a das barras XAML).
+unsafe fn tingir(hdc: HDC, q: &RECT) {
+    let o = crate::tema();
+    if !o.ativo || !o.personalizado || o.opacidade == 0 {
+        return;
+    }
+    let (w, h) = (q.right - q.left, q.bottom - q.top);
+    // Linhas da arvore a 100% tem ~22 px: precisam da matiz tambem (senao vira listra).
+    if w < 16 || h < 8 {
+        return;
+    }
+    let c = classe_dc(hdc);
+    // "-" = DC de memoria (a arvore desenha num bitmap antes de copiar para a tela).
+    if !matches!(c.as_str(), "SysTreeView32" | "DirectUIHWND" | "SHELLDLL_DefView" | "-") {
+        return;
+    }
+    unsafe { matiz(hdc, q) };
+}
+
+/// A matiz do material personalizado por cima do retangulo (sem olhar de quem e o DC).
+pub unsafe fn matiz(hdc: HDC, q: &RECT) {
+    let o = crate::tema();
+    if !o.ativo || !o.personalizado || o.opacidade == 0 {
+        return;
+    }
+    let a = (o.opacidade.min(100) * 255 / 100) as u8;
+    unsafe { forma(hdc, q.left, q.top, q.right - q.left, q.bottom - q.top, 0.0, o.cor, a, 0, None) };
 }
 
 unsafe extern "system" fn gancho_patblt(hdc: HDC, x: i32, y: i32, w: i32, h: i32, rop: u32) -> i32 {
@@ -494,7 +571,17 @@ unsafe extern "system" fn gancho_eto(hdc: HDC, x: i32, y: i32, op: u32, r: *cons
     let f: unsafe extern "system" fn(HDC, i32, i32, u32, *const RECT, PCWSTR, u32, *const i32) -> BOOL = unsafe { std::mem::transmute(ORIG_ETO.load(Ordering::SeqCst)) };
     if op & ETO_OPAQUE != 0 && !r.is_null() {
         let q = unsafe { &*r };
-        talvez_logar("ExtTextOut", hdc, q.left, q.top, q.right - q.left, q.bottom - q.top, &format!("cor={:06x}", unsafe { GetBkColor(hdc) }));
+        let fundo = unsafe { GetBkColor(hdc) };
+        talvez_logar("ExtTextOut", hdc, q.left, q.top, q.right - q.left, q.bottom - q.top, &format!("cor={fundo:06x}"));
+        // So preenchimento (o "FillRectClr" do comctl32), sem texto: fundo das linhas da
+        // arvore. Cinza escuro vira preto (vidro) e, no material personalizado, a matiz.
+        if n == 0 && quase_preto(fundo) && crate::tema().ativo && crate::tema().barras_transparentes {
+            unsafe { SetBkColor(hdc, 0) };
+            let r0 = unsafe { f(hdc, x, y, op, r, txt, n, dx) };
+            unsafe { SetBkColor(hdc, fundo) };
+            unsafe { tingir(hdc, q) };
+            return r0;
+        }
     }
     unsafe { f(hdc, x, y, op, r, txt, n, dx) }
 }
@@ -518,6 +605,11 @@ fn recarregar_tema_arvores() {
         windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(h, windows_sys::Win32::UI::WindowsAndMessaging::WM_THEMECHANGED, 0, 0);
         InvalidateRect(h, std::ptr::null(), 1);
     });
+}
+
+/// Para o vigia de lib.rs: reabre os temas e repinta (depois de ligar/desligar o tema).
+pub fn recarregar_temas() {
+    recarregar_todos();
 }
 
 /// Todas as janelas filhas desta thread reabrem os temas (passando pelo gancho).

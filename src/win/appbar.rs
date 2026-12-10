@@ -29,6 +29,9 @@ pub fn registrar(hwnd: isize, msg: u32) {
 }
 
 pub fn remover(hwnd: isize) {
+    if let Ok(mut v) = NOSSAS.lock() {
+        v.retain(|x| x.0 != hwnd);
+    }
     let mut d = dados(hwnd);
     unsafe { SHAppBarMessage(ABM_REMOVE, &mut d) };
 }
@@ -53,6 +56,10 @@ pub fn posicionar(hwnd: isize, lado: u32, mon: RECT, espessura: i32) -> RECT {
         _ => d.rc.left = d.rc.right - espessura,
     }
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
+    if let Ok(mut v) = NOSSAS.lock() {
+        v.retain(|x| x.0 != hwnd);
+        v.push((hwnd, mon, lado));
+    }
     d.rc
 }
 
@@ -87,20 +94,88 @@ pub fn esconder_barra_windows() {
     if principal.is_null() {
         return;
     }
+    let mut d = dados(principal as isize);
+    let atual = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut d) } as u32;
     if !sentinela().exists() {
-        let mut d = dados(principal as isize);
-        let anterior = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut d) } as u32;
         let _ = std::fs::create_dir_all(pasta());
-        let _ = std::fs::write(sentinela(), anterior.to_string());
+        let _ = std::fs::write(sentinela(), atual.to_string());
+        log(&format!("barra do Windows escondida (estado anterior {atual})"));
+    }
+    // Confere sempre (e nao so na primeira vez): o Explorer reiniciando, outra instancia
+    // restaurando ou o proprio usuario podem desligar o auto-ocultar com a sentinela ainda
+    // la. Sem ele, a barra escondida continua reservando o espaco dela e as janelas
+    // maximizadas param antes do fim da tela.
+    if atual & ABS_AUTOHIDE == 0 {
         let mut d = dados(principal as isize);
-        d.lParam = ABS_AUTOHIDE as LPARAM;
+        d.lParam = (atual | ABS_AUTOHIDE) as LPARAM;
         unsafe { SHAppBarMessage(ABM_SETSTATE, &mut d) };
-        log(&format!("barra do Windows escondida (estado anterior {anterior})"));
+        log("auto-ocultar da barra do Windows religado (liberando a area de trabalho)");
     }
     for b in barras_windows() {
         sumir(b);
     }
+    liberar_area_de_trabalho();
 }
+
+/// Se, mesmo assim, algum monitor ficou com a faixa da barra do Windows reservada (Explorer
+/// nao recalculou), devolve aquela borda inteira para as janelas. So mexe na borda onde a
+/// barra do Windows mora e so quando nenhuma appbar nossa esta naquela borda.
+fn liberar_area_de_trabalho() {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    for b in barras_windows() {
+        unsafe {
+            let mut rb: RECT = std::mem::zeroed();
+            if GetWindowRect(b, &mut rb) == 0 {
+                continue;
+            }
+            let hmon = MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST);
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(hmon, &mut mi) == 0 {
+                continue;
+            }
+            let (m, mut w) = (mi.rcMonitor, mi.rcWork);
+            let largura = rb.right - rb.left;
+            let altura = rb.bottom - rb.top;
+            // A barra ocupa a largura (ou altura) toda do monitor: a borda dela e a que encosta.
+            let lado = if largura >= altura {
+                if (rb.top + rb.bottom) / 2 > (m.top + m.bottom) / 2 { ABE_BOTTOM } else { ABE_TOP }
+            } else if (rb.left + rb.right) / 2 > (m.left + m.right) / 2 {
+                ABE_RIGHT
+            } else {
+                ABE_LEFT
+            };
+            let mudou = match lado {
+                ABE_BOTTOM if w.bottom < m.bottom && nossa_appbar_em(m, ABE_BOTTOM).is_none() => {
+                    w.bottom = m.bottom;
+                    true
+                }
+                ABE_LEFT if w.left > m.left && nossa_appbar_em(m, ABE_LEFT).is_none() => {
+                    w.left = m.left;
+                    true
+                }
+                ABE_RIGHT if w.right < m.right && nossa_appbar_em(m, ABE_RIGHT).is_none() => {
+                    w.right = m.right;
+                    true
+                }
+                _ => false,
+            };
+            if mudou {
+                SystemParametersInfoW(SPI_SETWORKAREA, 0, (&raw mut w).cast(), SPIF_SENDCHANGE);
+                log(&format!("area de trabalho liberada na borda {lado} ({},{} {}x{})", w.left, w.top, w.right - w.left, w.bottom - w.top));
+            }
+        }
+    }
+}
+
+/// Alguma janela nossa registrada como appbar naquela borda do monitor?
+fn nossa_appbar_em(m: RECT, lado: u32) -> Option<()> {
+    let nossas = NOSSAS.lock().ok()?;
+    nossas.iter().any(|&(_, mm, l)| l == lado && mm.left == m.left && mm.top == m.top && mm.right == m.right && mm.bottom == m.bottom).then_some(())
+}
+
+/// Bordas (monitor, lado) onde a barra ou a dock do Taskbar Z reservam espaco.
+static NOSSAS: std::sync::Mutex<Vec<(isize, RECT, u32)>> = std::sync::Mutex::new(Vec::new());
 
 /// Esconde e deixa a barra totalmente transparente: quando o Explorer a mostra de novo por um
 /// instante (troca de tela, Explorer reiniciando), ela pinta sem tema, com cara de Windows 98.

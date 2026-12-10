@@ -1,6 +1,7 @@
 //! A barra de menus do topo: logo Z, app em foco, menus do app e, a direita, os icones de
 //! status e o relogio. Uma por monitor.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use tiny_skia::Rect;
@@ -46,11 +47,18 @@ pub struct Barra {
     pub mudanca: Option<Instant>,
     pub appbar: bool,
     pub sujo: bool,
+    /// Icones de status do ultimo desenho (None = ainda nao desenhou: nada anima na abertura).
+    pub status_vistos: Option<HashSet<String>>,
+    /// Icones de status que acabaram de ser ligados, entrando com animacao.
+    pub surgindo: Vec<(String, Instant)>,
 }
+
+/// Duracao da entrada de um icone de status novo.
+const SURGIR: f32 = 0.45;
 
 impl Barra {
     pub fn nova(mon: Monitor) -> Barra {
-        Barra { sup: Superficie::nova(false, false), mon, partes: Vec::new(), hover: None, oculta: 0.0, quer_oculta: false, mudanca: None, appbar: false, sujo: true }
+        Barra { sup: Superficie::nova(false, false), mon, partes: Vec::new(), hover: None, oculta: 0.0, quer_oculta: false, mudanca: None, appbar: false, sujo: true, status_vistos: None, surgindo: Vec::new() }
     }
 
     pub fn escala(&self) -> f32 {
@@ -150,9 +158,28 @@ impl Barra {
         if cfg.item_rede {
             status.push(Parte::Rede);
         }
+        // Icone recem-ligado: abre espaco deslizando os vizinhos e cresce com a mola.
+        let chaves: HashSet<String> = status.iter().map(Parte::chave).collect();
+        if let Some(vistos) = &self.status_vistos {
+            for k in chaves.difference(vistos) {
+                self.surgindo.push((k.clone(), Instant::now()));
+            }
+        }
+        self.status_vistos = Some(chaves.clone());
+        self.surgindo.retain(|(k, t)| chaves.contains(k) && t.elapsed().as_secs_f32() < SURGIR);
+        let progresso = |p: &Parte, surgindo: &[(String, Instant)]| -> f32 {
+            let k = p.chave();
+            surgindo.iter().find(|(c, _)| *c == k).map_or(1.0, |(_, t)| (t.elapsed().as_secs_f32() / SURGIR).clamp(0.0, 1.0))
+        };
+        let mut crescer: Vec<(Parte, f32)> = Vec::new();
         for p in status {
-            xr -= iw;
-            self.partes.push((ret(xr, cy - item_h / 2.0, iw, item_h).unwrap(), p));
+            let t = progresso(&p, &self.surgindo);
+            let largura = iw * crate::shell::suavizar((t * 1.6).min(1.0));
+            xr -= largura;
+            if t < 1.0 {
+                crescer.push((p.clone(), t));
+            }
+            self.partes.push((ret(xr + (largura - iw) / 2.0, cy - item_h / 2.0, iw, item_h).unwrap(), p));
         }
 
         // ---- pintura
@@ -165,7 +192,9 @@ impl Barra {
             }
             let (cx, cy) = (r.left() + r.width() / 2.0, r.top() + r.height() / 2.0);
             let pix = &mut self.sup.pix;
-            let g = 17.0 * s;
+            // Entrando: comeca pequeno e passa um pouco do tamanho antes de acomodar.
+            let entrada = crescer.iter().find(|(q, _)| q == p).map_or(1.0, |(_, t)| crate::shell::mola(*t).max(0.05));
+            let g = 17.0 * s * entrada;
             match p {
                 Parte::Logo => {
                     let t = 15.0 * s;
