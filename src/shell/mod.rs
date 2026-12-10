@@ -887,6 +887,9 @@ impl App {
         if self.cfg.ocultar_barra_windows && self.tique % 4 == 0 {
             appbar::esconder_barra_windows();
         }
+        if self.cfg.seguir_fixados_windows && self.tique % 4 == 2 {
+            self.sincronizar_fixados_windows();
+        }
         // Tela cheia por monitor.
         self.tela_cheia.clear();
         let fg = janelas::foco();
@@ -1554,6 +1557,37 @@ impl App {
             }
         }
         unsafe { DragFinish(h) };
+    }
+
+    /// Espelha na dock o "Fixar na barra de tarefas" do Windows: o que entrou la desde a ultima
+    /// olhada e fixado aqui, o que saiu e desafixado. Na primeira vez, importa tudo o que ja
+    /// estava fixado. Fixar ou remover direto na dock nao mexe na barra do Windows.
+    fn sincronizar_fixados_windows(&mut self) {
+        let Some(agora) = win::apps::fixados_do_windows() else { return };
+        let antes = self.cfg.fixados_windows.clone();
+        if antes.as_ref() == Some(&agora) {
+            return;
+        }
+        let iguais = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        let novos: Vec<String> = agora.iter().filter(|c| !antes.as_ref().is_some_and(|v| v.iter().any(|x| iguais(x, c)))).cloned().collect();
+        let saidos: Vec<String> = antes.as_ref().map(|v| v.iter().filter(|c| !agora.iter().any(|x| iguais(x, c))).cloned().collect()).unwrap_or_default();
+        self.cfg.fixados_windows = Some(agora);
+        for c in &saidos {
+            self.cfg.fixados.retain(|f| !iguais(&f.caminho, c));
+            log(&format!("desafixado no Windows, tirado da dock: {c}"));
+        }
+        for c in &novos {
+            // So o que ainda existe (atalho apagado = nada a fixar).
+            if c.starts_with("shell:AppsFolder\\") || std::path::Path::new(c).exists() {
+                self.fixar(c, None);
+                log(&format!("fixado no Windows, posto na dock: {c}"));
+            }
+        }
+        self.salvar();
+        for d in &mut self.docks {
+            d.itens.clear();
+        }
+        self.atualizar_itens_dock();
     }
 
     /// Fixa um caminho (exe, lnk, pasta, documento) na posicao dada.

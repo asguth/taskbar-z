@@ -160,7 +160,7 @@ Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) 
 ## Building from source
 
 ```powershell
-# Requires Rust (stable, edition 2024) and the MSVC toolchain
+# Requires Rust (stable, edition 2024), the MSVC toolchain and Inno Setup 6 (winget install JRSoftware.InnoSetup)
 cargo build --release -p taskbar-z -p taskbarz-explorer
 .\target\release\TaskbarZ.exe              # the shell (menu bar + dock)
 .\target\release\TaskbarZ.exe --config     # Preferences
@@ -179,7 +179,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `src/preferencias.rs` | Preferences window (egui) |
 | `src/i18n.rs` | Languages (pt-BR source, English and Spanish) |
 | `explorer-tap` | DLL that themes File Explorer from the inside |
-| `instalador` | Per-user installer with auto-update |
+| `instalador` | Inno Setup script for the per-user installer (`TaskbarZ.iss`) |
 
 ## Known limitations
 - The tray list comes from the Windows 11 notification-area registry. The tray icons themselves aren't reproduced.

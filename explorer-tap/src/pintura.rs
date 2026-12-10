@@ -355,6 +355,33 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
     if o.divisoria_oculta && nome.ends_with("previewpane") && parte == 3 {
         return Some(0);
     }
+    // Barras de rolagem da lista e da lateral: trilho, setas e canto em vidro (preto = alfa 0)
+    // e so um fio arredondado translucido no lugar do polegar, como no Windows 11 sem o mouse.
+    if o.barras_transparentes && nome.contains("scrollbar") {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        unsafe { FillRect(hdc, r, GetStockObject(BLACK_BRUSH)) };
+        // SBP_THUMBBTNHORZ = 2, SBP_THUMBBTNVERT = 3; estados 1 normal, 2 hover, 3 apertado.
+        if (parte == 2 || parte == 3) && w > 2 && h > 2 {
+            let a = match estado {
+                2 => 130,
+                3 => 170,
+                _ => 90,
+            };
+            let vertical = parte == 3;
+            let curto = if vertical { w } else { h };
+            let fio = ((curto as f32) * 0.24).round().max(3.0) as i32;
+            let folga = ((curto as f32) * 0.12).round() as i32;
+            let (x, y, fw, fh) = if vertical {
+                (r.left + (w - fio) / 2, r.top + folga, fio, h - 2 * folga)
+            } else {
+                (r.left + folga, r.top + (h - fio) / 2, w - 2 * folga, fio)
+            };
+            if fw > 0 && fh > 0 {
+                unsafe { forma(hdc, x, y, fw, fh, fio as f32 / 2.0, BRANCO, a, 0, clip) };
+            }
+        }
+        return Some(0);
+    }
     // Itens da lista (Detalhes, Icones...): no lugar do retangulo opaco do tema escuro, a mesma
     // pilula de vidro da lateral, com aro no selecionado. LVP_LISTITEM = 1.
     if o.pilula_lateral && parte == 1 && (nome.contains("listview") || nome == "itemsview") && !nome.contains("header") {
@@ -366,7 +393,7 @@ unsafe fn trocar_desenho(tema: HTHEME, hdc: HDC, parte: i32, estado: i32, r: &RE
             6 => (52, 70),
             _ => return None,
         };
-        unsafe { pilula(hdc, r, clip, forca(par.0, o.intensidade), forca(par.1, o.intensidade)) };
+        unsafe { pilula_item(hdc, r, forca(par.0, o.intensidade), forca(par.1, o.intensidade)) };
         return Some(0);
     }
     if o.cabecalho_vidro && (nome.ends_with("itemsview::header") || nome == "header") {
@@ -411,6 +438,20 @@ unsafe fn pilula(hdc: HDC, r: &RECT, clip: Option<&RECT>, a: u8, borda: u8) -> b
     }
     let raio = (h as f32 / 2.0).min(8.0 * k);
     unsafe { forma(hdc, x0, y0, w, h, raio, BRANCO, a, borda, clip) }
+}
+
+/// Pilula de um item da lista: ocupa o item inteiro (antes havia um recuo de 4 px), para o aro
+/// ficar longe do icone e do texto. Nunca passa do item: cada item se repinta so dentro do
+/// proprio retangulo, e o que sobrasse fora ficaria como lixo ao lado.
+unsafe fn pilula_item(hdc: HDC, r: &RECT, a: u8, borda: u8) -> bool {
+    let alt = (r.bottom - r.top) as f32;
+    let k = (alt / 32.0).clamp(0.75, 2.0);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w <= 2 || h <= 2 {
+        return false;
+    }
+    let raio = (h as f32 / 2.0).min(8.0 * k);
+    unsafe { forma(hdc, r.left, r.top, w, h, raio, BRANCO, a, borda, Some(r)) }
 }
 
 pub const BRANCO: [u8; 3] = [255, 255, 255];

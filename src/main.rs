@@ -69,6 +69,10 @@ fn main() {
         0
     } else if tem("--desinstalar") {
         desinstalar()
+    } else if tem("--antes-de-desinstalar") {
+        // Chamado pelo desinstalador do Inno, que depois apaga os arquivos e o atalho.
+        limpar_antes_de_desinstalar();
+        0
     } else if tem("--restaurar") {
         win::appbar::restaurar_barra_windows();
         mouse_hider::cursor::restaurar();
@@ -88,7 +92,35 @@ fn main() {
     std::process::exit(codigo);
 }
 
-/// Desinstalacao (entrada em Aplicativos instalados, gravada pelo instalador).
+/// Fecha o shell (ele devolve a barra do Windows), restaura cursor, tira o servico e a
+/// inicializacao com o Windows. Nao apaga arquivos.
+fn limpar_antes_de_desinstalar() {
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let h = FindWindowW(win::wide(shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null());
+        if !h.is_null() {
+            PostMessageW(h, WM_CLOSE, 0, 0);
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if FindWindowW(win::wide(shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null()).is_null() {
+                    break;
+                }
+            }
+        }
+    }
+    win::appbar::restaurar_barra_windows();
+    mouse_hider::cursor::restaurar();
+    if servico::instalado()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        win::abrir_admin(&exe.to_string_lossy(), "--remover-servico");
+    }
+    if win::sistema::autostart() {
+        win::sistema::definir_autostart(false);
+    }
+}
+
+/// Desinstalacao (entrada em Aplicativos instalados, gravada pelo instalador antigo).
 fn desinstalar() -> i32 {
     if !win::sistema::confirmar(i18n::tr("Desinstalar o Taskbar Z"), i18n::tr("Remover o Taskbar Z deste computador? A barra do Windows volta ao normal.")) {
         return 1;

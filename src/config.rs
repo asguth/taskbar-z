@@ -319,6 +319,11 @@ pub struct Config {
     pub versao: String,
     /// Idioma da interface (Sistema = o do Windows).
     pub idioma: crate::i18n::Idioma,
+    /// "Fixar na barra de tarefas" do Windows tambem fixa (e desafixar desafixa) na dock.
+    pub seguir_fixados_windows: bool,
+    /// O que estava fixado na barra do Windows na ultima sincronizacao (None = ainda nao
+    /// sincronizou: na primeira vez, tudo o que ja estava la entra na dock).
+    pub fixados_windows: Option<Vec<String>>,
 }
 
 impl Default for Config {
@@ -337,6 +342,8 @@ impl Default for Config {
             materiais_explorer: Vec::new(),
             versao: String::new(),
             idioma: crate::i18n::Idioma::Sistema,
+            seguir_fixados_windows: true,
+            fixados_windows: None,
         }
     }
 }

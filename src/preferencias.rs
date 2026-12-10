@@ -968,6 +968,9 @@ impl Prefs {
             }
         });
         ui.add_space(6.0);
+        cartao(ui, "", |ui| {
+            chave(ui, "Seguir \"Fixar na barra de tarefas\" do Windows", "Fixar ou desafixar um app pelo menu do Iniciar ou do Windows também muda a dock", &mut self.cfg.seguir_fixados_windows);
+        });
         let mut acao: Option<(usize, i32)> = None;
         let n = self.cfg.fixados.len();
         let lista = self.cfg.fixados.clone();

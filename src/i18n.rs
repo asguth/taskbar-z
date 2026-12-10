@@ -500,6 +500,8 @@ const TABELA: &[(&str, &str, &str)] = &[
     ("O Explorer precisa reiniciar", "Explorer needs a restart", "El Explorador necesita reiniciarse"),
     ("Ele ainda está com a versão anterior do tema. Reiniciar fecha as janelas de pastas abertas.", "It's still running the previous version of the theme. Restarting closes open folder windows.", "Todavía usa la versión anterior del tema. Reiniciar cierra las ventanas de carpetas abiertas."),
     ("Reiniciar o Explorer", "Restart Explorer", "Reiniciar el Explorador"),
+    ("Seguir \"Fixar na barra de tarefas\" do Windows", "Follow Windows \"Pin to taskbar\"", "Seguir \"Anclar a la barra de tareas\" de Windows"),
+    ("Fixar ou desafixar um app pelo menu do Iniciar ou do Windows também muda a dock", "Pinning or unpinning an app from the Start menu or anywhere in Windows also updates the dock", "Anclar o desanclar una app desde el menú Inicio o Windows también cambia el dock"),
     // ---- datas
     ("Domingo", "Sunday", "Domingo"),
     ("Segunda-feira", "Monday", "Lunes"),
