@@ -36,8 +36,10 @@ OutputBaseFilename=TaskbarZ-Setup-{#Versao}
 SetupIconFile=..\assets\TaskbarZ.ico
 UninstallDisplayIcon={app}\TaskbarZ.exe
 UninstallDisplayName=Taskbar Z
-Compression=lzma2/ultra64
-SolidCompression=yes
+; Sem compressao: conteudo muito comprimido parece "empacotado/ofuscado" para a heuristica de
+; alguns antivirus (Skyhigh acusava ObfuscatedPoly com lzma2/ultra). Custa poucos MB.
+Compression=none
+SolidCompression=no
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

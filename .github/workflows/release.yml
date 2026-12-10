@@ -103,6 +103,29 @@ jobs:
             "`nAcusaram: $($nomes -join '; ')" >> $env:GITHUB_STEP_SUMMARY
           }
 
+      - name: VirusTotal das pecas (execucao manual)
+        # Diagnostico: o exe e a DLL soltos, um de cada vez (API gratuita: 4 consultas/min),
+        # para saber qual arquivo um antivirus acusa.
+        if: github.event_name == 'workflow_dispatch' && env.VT_API_KEY != ''
+        shell: pwsh
+        run: |
+          $cab = @{ "x-apikey" = $env:VT_API_KEY }
+          foreach ($arq in "target/release/TaskbarZ.exe", "target/release/taskbarz_explorer.dll") {
+            $envio = curl.exe -s -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $env:VT_API_KEY" -F "file=@$arq" | ConvertFrom-Json
+            $id = $envio.data.id
+            if (-not $id) { Write-Warning "$arq nao foi aceito"; continue }
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 20
+              $a = Invoke-RestMethod -Headers $cab "https://www.virustotal.com/api/v3/analyses/$id"
+              if ($a.data.attributes.status -eq "completed") { break }
+            }
+            $st = $a.data.attributes.stats
+            $nomes = $a.data.attributes.results.PSObject.Properties | Where-Object { $_.Value.category -in "malicious", "suspicious" } | ForEach-Object { "$($_.Name): $($_.Value.result)" }
+            $linha = "$arq -> $([int]$st.malicious + [int]$st.suspicious) acusam: $($nomes -join '; ')"
+            Write-Warning $linha
+            "- $linha" >> $env:GITHUB_STEP_SUMMARY
+          }
+
       - name: Guardar o instalador (execucao manual)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
