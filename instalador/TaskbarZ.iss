@@ -143,7 +143,7 @@ begin
     Sleep(300);
     LimparAntigos(ExpandConstant('{app}'));
     if not DeleteFile(Exe) then
-      RenameFile(Exe, Exe + '.old-' + IntToStr(GetTickCount));
+      RenameFile(Exe, Exe + '.old-' + GetDateTimeString('yyyymmddhhnnss', #0, #0));
   end;
   // Entrada de "Aplicativos instalados" do instalador antigo (o Inno cria a dele).
   RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\TaskbarZ');

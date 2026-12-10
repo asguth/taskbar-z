@@ -1566,18 +1566,42 @@ impl App {
         let Some(agora) = win::apps::fixados_do_windows() else { return };
         let antes = self.cfg.fixados_windows.clone();
         if antes.as_ref() == Some(&agora) {
+            // Duplicata do Explorador deixada pela versao anterior desta sincronizacao.
+            let dup = self.cfg.fixados.iter().any(|f| f.caminho.to_lowercase().ends_with("\\user pinned\\taskbar\\file explorer.lnk"))
+                && self.cfg.fixados.iter().any(|f| f.exe.to_lowercase().ends_with("\\explorer.exe"));
+            if dup {
+                self.cfg.fixados.retain(|f| !f.caminho.to_lowercase().ends_with("\\user pinned\\taskbar\\file explorer.lnk"));
+                self.salvar();
+                for d in &mut self.docks {
+                    d.itens.clear();
+                }
+                self.atualizar_itens_dock();
+            }
             return;
         }
         let iguais = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
         let novos: Vec<String> = agora.iter().filter(|c| !antes.as_ref().is_some_and(|v| v.iter().any(|x| iguais(x, c)))).cloned().collect();
         let saidos: Vec<String> = antes.as_ref().map(|v| v.iter().filter(|c| !agora.iter().any(|x| iguais(x, c))).cloned().collect()).unwrap_or_default();
         self.cfg.fixados_windows = Some(agora);
+        // O "File Explorer" fixado no Windows e um atalho para um item do shell, sem exe: e o
+        // mesmo Explorador que a dock ja tem (explorer.exe). Nao duplica.
+        let e_explorador = |c: &str| {
+            let l = c.to_lowercase();
+            l.ends_with(".lnk") && icones::alvo_do_atalho(c).is_none() && ["file explorer", "explorador de arquivos", "explorador de archivos"].iter().any(|n| l.ends_with(&format!("\\{n}.lnk")))
+        };
+        let tem_explorer = self.cfg.fixados.iter().any(|f| f.exe.to_lowercase().ends_with("\\explorer.exe"));
+        if tem_explorer {
+            self.cfg.fixados.retain(|f| !e_explorador(&f.caminho));
+        }
         for c in &saidos {
             self.cfg.fixados.retain(|f| !iguais(&f.caminho, c));
             log(&format!("desafixado no Windows, tirado da dock: {c}"));
         }
         for c in &novos {
             // So o que ainda existe (atalho apagado = nada a fixar).
+            if e_explorador(c) && tem_explorer {
+                continue;
+            }
             if c.starts_with("shell:AppsFolder\\") || std::path::Path::new(c).exists() {
                 self.fixar(c, None);
                 log(&format!("fixado no Windows, posto na dock: {c}"));
