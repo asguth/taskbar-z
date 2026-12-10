@@ -1,0 +1,104 @@
+[workspace]
+members = [".", "explorer-tap", "instalador"]
+default-members = ["."]
+
+[package]
+name = "taskbar-z"
+version = "0.1.0-beta"
+edition = "2024"
+rust-version = "1.88"
+description = "Substituto da barra de tarefas do Windows: barra de menus + dock em Liquid Glass"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "TaskbarZ"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
+fontdue = "0.9"
+resvg = { version = "0.45", default-features = false }
+raw-window-handle = "0.6"
+rfd = "0.15"
+windows-service = "0.8"
+windows-core = "0.61"
+windows-numerics = "0.2"
+# Win32 "cru" (windows-sys) para janelas, appbar e sistema; o crate `windows` so para COM/WinRT
+# (audio, icones do shell, radios, midia).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Devices_Display",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Devices_FunctionDiscovery",
+    "Devices_Radios",
+    "Devices_Bluetooth",
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "System",
+    "UI_Composition",
+    "UI_Composition_Desktop",
+    "Foundation_Numerics",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+# Debug tambem fluido: o desenho (tiny-skia, resvg, fontdue) sem otimizacao e 10-20x mais lento.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
