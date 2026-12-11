@@ -95,6 +95,9 @@ pub struct Popup {
     pub anim: f32,
     pub ancora: (i32, i32, bool),
     pub limites: (i32, i32, i32, i32),
+    /// Algum item com texto cortado: o texto rola (precisa de quadros seguidos).
+    pub rolando: bool,
+    aberto: std::time::Instant,
 }
 
 const PAD: f32 = 8.0;
@@ -109,6 +112,9 @@ pub struct Ctx<'a> {
     e: &'a Estilo,
     s: f32,
     imagens: Imagens<'a>,
+    /// Segundos desde que o popup abriu (relogio do letreiro).
+    t: f32,
+    rolando: bool,
 }
 
 impl Popup {
@@ -128,6 +134,8 @@ impl Popup {
             anim: 0.0,
             ancora,
             limites,
+            rolando: false,
+            aberto: std::time::Instant::now(),
         }
     }
 
@@ -149,7 +157,7 @@ impl Popup {
         let m = MARGEM * s;
         let w = (self.largura * s).round();
         let espaco = if self.e_menu() { 0.0 } else { GAP * s };
-        let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e, s, imagens };
+        let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e, s, imagens, t: 0.0, rolando: false };
         let mut h = PAD * s;
         for (i, it) in self.itens.iter().enumerate() {
             if i > 0 {
@@ -180,7 +188,8 @@ impl Popup {
         gfx::sombra(&mut self.sup.pix, corpo, raio, e, self.anim.min(1.0));
         gfx::vidro(&mut self.sup.pix, corpo, raio, e);
 
-        let mut ctx = Ctx { pix: Some(&mut self.sup.pix), hits: Vec::new(), hover: self.hover, e, s, imagens };
+        let t = self.aberto.elapsed().as_secs_f32();
+        let mut ctx = Ctx { pix: Some(&mut self.sup.pix), hits: Vec::new(), hover: self.hover, e, s, imagens, t, rolando: false };
         let mut yy = m + PAD * s;
         for (i, it) in self.itens.iter().enumerate() {
             if i > 0 {
@@ -189,6 +198,7 @@ impl Popup {
             yy += passar(&mut ctx, it, m + PAD * s, yy, w - 2.0 * PAD * s);
         }
         self.hits = ctx.hits;
+        self.rolando = ctx.rolando;
         let r = raio as i32;
         self.sup.definir_desfoque(e.desfoque, &[(corpo.left() as i32, corpo.top() as i32, corpo.width() as i32, corpo.height() as i32, r)]);
         self.sup.apresentar();
@@ -218,7 +228,7 @@ fn ic_cheio(p: &mut Pixmap, nome: Ic, lado: f32, cx: f32, cy: f32, cor: tiny_ski
 
 /// Altura natural de um item (sem desenhar).
 fn medir(ctx: &Ctx, it: &Item, w: f32) -> f32 {
-    let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e: ctx.e, s: ctx.s, imagens: ctx.imagens };
+    let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e: ctx.e, s: ctx.s, imagens: ctx.imagens, t: 0.0, rolando: false };
     passar(&mut seco, it, 0.0, 0.0, w)
 }
 
@@ -283,7 +293,16 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                     }
                     tx += 24.0 * s;
                 }
-                gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, &gfx::cortar(Fonte::Normal, fs, crate::i18n::tr(txt), x + w - tx - 8.0 * s));
+                let t = crate::i18n::tr(txt);
+                let max = x + w - tx - 8.0 * s;
+                let sobra = gfx::medir(Fonte::Normal, fs, t) - max;
+                if sobra > 0.0 {
+                    let d = gfx::letreiro(ctx.t, sobra, 40.0 * s);
+                    gfx::texto_rolando(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, t, max, d);
+                    ctx.rolando = true;
+                } else {
+                    gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, &gfx::cortar(Fonte::Normal, fs, t, max));
+                }
             }
             h
         }

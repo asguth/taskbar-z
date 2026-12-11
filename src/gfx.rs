@@ -123,6 +123,60 @@ pub fn texto(pix: &mut Pixmap, f: Fonte, px: f32, x: f32, cy: f32, cor: Color, s
     pen - x
 }
 
+/// Texto que nao cabe em `max`: desenhado deslocado `desloc` px para a esquerda, recortado na
+/// caixa e com as bordas esmaecidas do lado em que ainda ha texto escondido.
+pub fn texto_rolando(pix: &mut Pixmap, f: Fonte, px: f32, x: f32, cy: f32, cor: Color, s: &str, max: f32, desloc: f32) {
+    let total = medir(f, px, s);
+    let (w, h) = (max.ceil().max(1.0) as u32, (px * 2.0).ceil() as u32);
+    let Some(mut tmp) = Pixmap::new(w, h) else { return };
+    texto(&mut tmp, f, px, -desloc, h as f32 / 2.0, cor, s);
+    let fade = (px * 1.2).min(max / 4.0);
+    let (esq, dir) = (desloc > 0.5, desloc + max < total - 0.5);
+    let dados = tmp.data_mut();
+    for xx in 0..w as usize {
+        let xf = xx as f32 + 0.5;
+        let mut a = 1.0f32;
+        if esq {
+            a = a.min(xf / fade);
+        }
+        if dir {
+            a = a.min((max - xf) / fade);
+        }
+        if a >= 1.0 {
+            continue;
+        }
+        let a = a.max(0.0);
+        for yy in 0..h as usize {
+            let i = (yy * w as usize + xx) * 4;
+            for c in &mut dados[i..i + 4] {
+                *c = (*c as f32 * a) as u8;
+            }
+        }
+    }
+    pix.draw_pixmap(x.round() as i32, (cy - h as f32 / 2.0).round() as i32, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+}
+
+/// Deslocamento do letreiro: parado 1 s, rola ate o fim, parado 1,2 s, volta, e repete.
+pub fn letreiro(t: f32, sobra: f32, vel: f32) -> f32 {
+    if sobra <= 0.0 {
+        return 0.0;
+    }
+    let (p1, p2) = (1.0, 1.2);
+    let ida = sobra / vel;
+    let volta = ida * 0.5;
+    let ciclo = p1 + ida + p2 + volta;
+    let t = t % ciclo;
+    if t < p1 {
+        0.0
+    } else if t < p1 + ida {
+        sobra * crate::shell::suavizar((t - p1) / ida)
+    } else if t < p1 + ida + p2 {
+        sobra
+    } else {
+        sobra * (1.0 - crate::shell::suavizar((t - p1 - ida - p2) / volta))
+    }
+}
+
 /// Icone (glifo do Segoe Fluent Icons) centrado em (cx, cy).
 pub fn icone(pix: &mut Pixmap, c: char, px: f32, cx: f32, cy: f32, cor: Color) {
     let g = glifo(Fonte::Icone, c, px);

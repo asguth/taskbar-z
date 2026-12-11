@@ -267,7 +267,7 @@ pub fn versao_antiga_carregada() -> bool {
     let carimbo = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     let atual = format!("taskbarz_explorer-{carimbo}-{}.dll", meta.len());
     let mut pids: Vec<u32> = Vec::new();
-    let barra = unsafe { FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    let barra = super::bandeja::barra_explorer();
     for h in janelas().into_iter().chain((!barra.is_null()).then_some(barra)) {
         let mut pid = 0u32;
         unsafe { GetWindowThreadProcessId(h, &mut pid) };

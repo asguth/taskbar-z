@@ -73,7 +73,7 @@ pub fn ativada(hwnd: isize) {
 fn barras_windows() -> Vec<HWND> {
     unsafe extern "system" fn cb(hwnd: HWND, l: LPARAM) -> BOOL {
         let c = super::janelas::classe(hwnd);
-        if c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" {
+        if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !super::bandeja::e_nossa(hwnd) {
             unsafe { (*(l as *mut Vec<HWND>)).push(hwnd) };
         }
         1
@@ -90,7 +90,7 @@ fn sentinela() -> std::path::PathBuf {
 /// Esconde a barra do Windows em todos os monitores. Liga o auto-ocultar dela para liberar
 /// a area de trabalho e guarda o estado anterior numa sentinela (restaurado ate depois de crash).
 pub fn esconder_barra_windows() {
-    let principal = unsafe { FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    let principal = super::bandeja::barra_explorer();
     if principal.is_null() {
         return;
     }
@@ -199,13 +199,13 @@ pub fn barra_windows_apareceu(hwnd: HWND) {
         return;
     }
     let c = super::janelas::classe(hwnd);
-    if c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" {
+    if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !super::bandeja::e_nossa(hwnd) {
         sumir(hwnd);
     }
 }
 
 pub fn restaurar_barra_windows() {
-    let principal = unsafe { FindWindowW(super::wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    let principal = super::bandeja::barra_explorer();
     if let Ok(texto) = std::fs::read_to_string(sentinela()) {
         let anterior: u32 = texto.trim().parse().unwrap_or(ABS_ALWAYSONTOP);
         if !principal.is_null() {

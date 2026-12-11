@@ -273,6 +273,27 @@ impl App {
 
     fn menu_bandeja(&self) -> Vec<Item> {
         let mut v = Vec::new();
+        if win::bandeja::ativo() {
+            // Os icones reais: mesmo icone e dica da barra do Windows; o clique vai para o app.
+            let mut ic: Vec<(String, Cmd, String)> = win::bandeja::icones()
+                .into_iter()
+                .map(|i| {
+                    let dica = i.dica.lines().next().unwrap_or("").trim().to_string();
+                    let nome = if dica.is_empty() { win::exe_do_pid(i.pid).map(|e| win::nome_do_produto(&e)).unwrap_or_default() } else { dica };
+                    (nome, Cmd::Bandeja(i.hwnd, i.uid, false), format!("hicon:{}#{}", i.hicon, i.serie))
+                })
+                .collect();
+            ic.sort_by_key(|i| i.0.to_lowercase());
+            if ic.is_empty() {
+                v.push(Item::Info("Nenhum app na área de notificação".into()));
+            }
+            for (nome, cmd, chave) in ic {
+                v.push(Item::com_imagem(nome, cmd, chave));
+            }
+            v.push(sep());
+            v.push(Item::acao("Ícones da Área de Notificação…", Cmd::Abrir("ms-settings:taskbar".into())));
+            return v;
+        }
         let itens = sistema::itens_bandeja();
         if itens.is_empty() {
             v.push(Item::Info("Nenhum app na área de notificação".into()));

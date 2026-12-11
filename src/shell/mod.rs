@@ -116,6 +116,8 @@ pub enum Cmd {
     /// Separador na posicao dada de cfg.fixados.
     AdicionarSeparador(usize),
     RemoverFixado(usize),
+    /// Clique num icone da bandeja (hwnd, uID, botao direito), como a barra do Windows faz.
+    Bandeja(isize, u32, bool),
 }
 
 /// O que a barra precisa saber para desenhar.
@@ -336,6 +338,7 @@ pub fn rodar() -> i32 {
     app.construir();
     APP.with(|a| *a.borrow_mut() = Some(app));
 
+    win::bandeja::iniciar();
     let p = principal as isize;
     assinc::iniciar(move || unsafe {
         PostMessageW(p as HWND, WM_ACORDAR, 0, 0);
@@ -439,6 +442,7 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
             janelas::abrir_menu_nativo(dono, alvo, sub, x, y);
         }
         Cmd::Emoji => sistema::painel_emoji(),
+        Cmd::Bandeja(h, u, d) => win::bandeja::clicar(h, u, d),
         Cmd::EncerrarProcesso(n) => sistema::encerrar_processo(&n, false),
         Cmd::ForcarEncerramento(n) => {
             if sistema::confirmar(crate::i18n::tr("Forçar encerramento"), &crate::i18n::trf("Finalizar {} agora? Dados não salvos serão perdidos.", &[&n])) {
@@ -654,7 +658,7 @@ impl App {
             return; // nossas janelas (popup) nao mudam o alvo
         }
         let classe = janelas::classe(fg as HWND);
-        if classe == "Shell_TrayWnd" || classe.starts_with("Windows.UI.Core") || classe == "XamlExplorerHostIslandWindow" {
+        if (classe == "Shell_TrayWnd" && !win::bandeja::e_nossa(fg as HWND)) || classe.starts_with("Windows.UI.Core") || classe == "XamlExplorerHostIslandWindow" {
             return;
         }
         self.alvo = fg;
@@ -924,7 +928,7 @@ impl App {
                     || d.mola.0.abs() > 0.01
                     || d.itens.iter().any(|it| (it.escala - 1.0).abs() > 0.001 || it.pulo > 0.0)
             })
-            || self.popup.as_ref().is_some_and(|p| p.anim < 1.0 || p.arrastando.is_some())
+            || self.popup.as_ref().is_some_and(|p| p.anim < 1.0 || p.arrastando.is_some() || p.rolando || p.sub.as_ref().is_some_and(|s| s.rolando))
             || self.previa.is_some()
             || self.previa_pend.is_some()
             || self.cal_pend.is_some()
@@ -1120,6 +1124,8 @@ impl App {
             && pp.anim < 1.0
         {
             pp.anim = (pp.anim + if animar { dt / 0.35 } else { 1.0 }).min(1.0);
+            self.desenhar_popup();
+        } else if self.popup.as_ref().is_some_and(|p| p.rolando || p.sub.as_ref().is_some_and(|s| s.rolando)) {
             self.desenhar_popup();
         }
         self.cuidar_previa(p);
@@ -1735,6 +1741,12 @@ impl App {
                 // de bandeja so o dono do icone pode abrir).
                 let p = self.popup.as_ref()?;
                 let Some(i) = p.acertar(x, y) else { return Some(0) };
+                // Icone de verdade (host da bandeja): o menu nativo do proprio app.
+                if let Alvo::Cmd(Cmd::Bandeja(h, u, _)) = p.hits[i].alvo {
+                    self.fechar_popup();
+                    enfileirar(Cmd::Bandeja(h, u, true));
+                    return Some(0);
+                }
                 let (Alvo::Cmd(Cmd::Abrir(abrir)), Dono::Barra(_, k)) = (&p.hits[i].alvo, &p.dono) else { return Some(0) };
                 if k != &Parte::Bandeja.chave() {
                     return Some(0);
@@ -2011,6 +2023,8 @@ fn carregar_icone(cache: &RefCell<CacheIcones>, chave: &str, lado: u32) -> Optio
             None => {
                 let img = if let Some(k) = chave.strip_prefix("bandeja:") {
                     win::ler_binario(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, k, "IconSnapshot").and_then(|png| Pixmap::decode_png(&png).ok())
+                } else if let Some(h) = chave.strip_prefix("hicon:") {
+                    icones::icone_hicon(h.split('#').next().unwrap_or("").parse().unwrap_or(0), 256)
                 } else if let Some(h) = chave.strip_prefix("hwnd:") {
                     icones::icone_hicon(janelas::icone_da_janela(h.parse().unwrap_or(0)), 256)
                 } else {
