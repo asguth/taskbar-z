@@ -184,9 +184,35 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `instalador` | Per-user installer with auto-update |
 
 ## Known limitations
-- The tray list comes from the Windows 11 notification-area registry. The tray icons themselves aren't reproduced.
 - Brightness control only works on displays with DDC/CI (usually external monitors).
 - Wi-Fi and Bluetooth toggles depend on the Windows radio API and show "Unavailable" without permission.
+
+## Code signing policy
+
+Taskbar Z is not code-signed yet. Once it is, Windows releases will be signed using a free code signing certificate provided by the [SignPath Foundation](https://signpath.org), with the certificate issued by [SignPath.io](https://signpath.io).
+
+- Only builds made by the [GitHub Actions release workflow](.github/workflows/release.yml) from a tag in this repository are signed — never a build made on a personal machine. Each release lists the commit it was built from and the SHA-256 of the installer.
+- What gets signed: `TaskbarZ.exe`, `taskbarz_explorer.dll` (the File Explorer theme) and the installer `TaskbarZ-Setup-<version>.exe`.
+
+**Team roles**
+
+| Role | Members |
+|---|---|
+| Committers and reviewers | [asguth](https://github.com/asguth) |
+| Approvers (approve each signing request) | [asguth](https://github.com/asguth) |
+
+Contributions from others come in through pull requests, reviewed by a committer before they are merged. All members use multi-factor authentication on GitHub and SignPath.
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+What Taskbar Z does over the network, and how to turn it off:
+
+- **Updates.** With **Preferences → Update automatically** on (it can be turned off), Taskbar Z asks GitHub for the latest release (`api.github.com/repos/asguth/taskbar-z/releases/latest`) 30 seconds after starting and every 6 hours, and downloads the new installer from GitHub when there is one. **Check for updates** does the same once, when you click it. These requests are plain HTTPS downloads made with the `curl.exe` that comes with Windows: they send no personal data, settings or identifiers. GitHub sees the request like any visit to a web page ([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+- **Report a bug.** **Preferences → About → Report a bug** only opens a new GitHub issue in your browser, pre-filled with your Taskbar Z version, Windows version and build, and number of monitors. Nothing is sent until you submit the issue yourself.
+
+There is no telemetry, analytics, crash reporting or account. Settings (`config.json`) and the log (`log.txt`) stay on your PC, in `%APPDATA%\TaskbarZ`.
 
 ## Contributing
 

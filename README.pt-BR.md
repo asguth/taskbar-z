@@ -184,9 +184,35 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `instalador` | Instalador por usuário com atualização automática |
 
 ## Limites conhecidos
-- A lista da bandeja vem do registro da área de notificação do Windows 11. Os ícones da bandeja em si não são reproduzidos.
 - Brilho só em monitores com DDC/CI (normalmente os externos).
 - Wi-Fi e Bluetooth dependem da API de rádios do Windows e aparecem como "Indisponível" sem permissão.
+
+## Política de assinatura de código
+
+O Taskbar Z ainda não tem assinatura digital. Quando tiver, as versões para Windows serão assinadas com um certificado de assinatura de código gratuito fornecido pela [SignPath Foundation](https://signpath.org), emitido pela [SignPath.io](https://signpath.io).
+
+- Só são assinados os builds feitos pelo [workflow de release do GitHub Actions](.github/workflows/release.yml) a partir de uma tag deste repositório, nunca um build feito num computador pessoal. Cada release informa o commit de origem e o SHA-256 do instalador.
+- O que é assinado: `TaskbarZ.exe`, `taskbarz_explorer.dll` (o tema do Explorador de Arquivos) e o instalador `TaskbarZ-Setup-<versão>.exe`.
+
+**Papéis da equipe**
+
+| Papel | Membros |
+|---|---|
+| Autores e revisores | [asguth](https://github.com/asguth) |
+| Aprovadores (aprovam cada pedido de assinatura) | [asguth](https://github.com/asguth) |
+
+Contribuições de outras pessoas entram por pull request, revisado por um autor antes de entrar. Todos os membros usam autenticação de dois fatores no GitHub e na SignPath.
+
+## Política de privacidade
+
+Este programa não transfere nenhuma informação para outros sistemas em rede, a não ser quando pedido especificamente pelo usuário ou por quem o instala ou opera.
+
+O que o Taskbar Z faz pela rede, e como desligar:
+
+- **Atualizações.** Com **Preferências → Atualizar automaticamente** ligado (dá para desligar), o Taskbar Z pergunta ao GitHub qual é a versão mais recente (`api.github.com/repos/asguth/taskbar-z/releases/latest`) 30 segundos depois de abrir e a cada 6 horas, e baixa o instalador novo do GitHub quando houver. **Verificar atualizações** faz o mesmo uma vez, quando você clica. São downloads HTTPS comuns, feitos com o `curl.exe` que vem no Windows: não enviam dados pessoais, configurações nem identificadores. O GitHub vê o pedido como qualquer visita a uma página ([declaração de privacidade do GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+- **Reportar erro.** **Preferências → Sobre → Reportar erro** só abre uma issue nova do GitHub no seu navegador, já preenchida com a versão do Taskbar Z, a versão e o build do Windows e o número de monitores. Nada é enviado até você mesmo publicar a issue.
+
+Não há telemetria, estatísticas de uso, envio de erros nem conta. As configurações (`config.json`) e o log (`log.txt`) ficam no seu PC, em `%APPDATA%\TaskbarZ`.
 
 ## Contribuir
 
