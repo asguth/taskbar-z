@@ -735,6 +735,23 @@ impl App {
 
     /// Monta a lista de itens de cada dock (fixados + abertos), mantendo a animacao.
     fn atualizar_itens_dock(&mut self) {
+        // App empacotado fixado: o exe guardado traz a versao no caminho (WindowsApps\
+        // Claude_18...\claude.exe); quando o app atualiza, a janela aberta deixava de casar
+        // com o fixado e aparecia um segundo icone. Pelo AUMID, o exe guardado acompanha.
+        let mut curou = false;
+        for f in &mut self.cfg.fixados {
+            if let Some(a) = f.caminho.strip_prefix("shell:AppsFolder\\")
+                && let Some(j) = self.janelas.iter().find(|j| j.aumid.as_deref() == Some(a) && !j.exe.is_empty())
+                && f.exe != j.exe
+            {
+                log(&format!("fixado {} agora em {}", f.nome, j.exe));
+                f.exe = j.exe.clone();
+                curou = true;
+            }
+        }
+        if curou {
+            self.salvar();
+        }
         let cfg = &self.cfg;
         let fixados_exe: Vec<String> = cfg.fixados.iter().map(|f| f.exe.to_lowercase()).collect();
         for d in &mut self.docks {
