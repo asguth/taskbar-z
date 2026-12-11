@@ -171,8 +171,8 @@ jobs:
             $arq = $par[0]
             $texto = [IO.File]::ReadAllText($arq)
             $linha = "| [$v]($rel) | $data | ``$sha`` | [${{ steps.vt.outputs.acusam }} / ${{ steps.vt.outputs.total }} · $($par[1])](${{ steps.vt.outputs.url }}) |"
-            # Logo abaixo do cabecalho da tabela que vem depois do marcador (mais nova em cima).
-            $texto = [regex]::Replace($texto, '(<!-- VT:LINHAS -->\r?\n\|[^\n]*\n\|[-| ]+\|\r?\n)', { param($m) $m.Value + $linha + "`n" })
+            # A tabela mostra so a ultima versao: troca as linhas abaixo do cabecalho pela nova.
+            $texto = [regex]::Replace($texto, '(<!-- VT:LINHAS -->\r?\n\|[^\n]*\n\|[-| ]+\|\r?\n)(\|[^\n]*\r?\n)*', { param($m) $m.Groups[1].Value + $linha + "`n" })
             [IO.File]::WriteAllText($arq, $texto)
           }
           git config user.name "github-actions[bot]"
