@@ -1,8 +1,10 @@
 # Compila o Taskbar Z numa maquina Windows limpa do GitHub e publica a release.
 #
 #   git tag -a v0.3.0-beta -m "notas da versao"  &&  git push origin v0.3.0-beta
-#     -> compila, confere a versao, cria a release (notas = mensagem da tag) com o instalador
-#        e o SHA-256, marcada como Latest (o atualizador automatico procura a Latest).
+#     -> compila, monta o instalador (Inno Setup, installer/taskbarz.iss), confere a versao, cria a
+#        release (notas = mensagem da tag) com o instalador e o SHA-256, marcada como Latest (o
+#        atualizador automatico procura a Latest). Tambem sobe TaskbarZ-Setup.exe (sem a versao no
+#        nome) para o link fixo .../releases/latest/download/TaskbarZ-Setup.exe do README.
 #
 #   Actions -> Release -> Run workflow (manual)
 #     -> so compila e guarda o instalador como artefato da execucao. Nao publica nada.
@@ -51,7 +53,11 @@ jobs:
             exit 1
           }
 
-      - name: Compilar (exe, DLL do Explorer e instalador)
+      # O instalador (installer/taskbarz.iss) precisa do Inno Setup 6.7.4 ou mais novo.
+      - name: Instalar o Inno Setup
+        uses: ./.github/actions/install-inno-setup
+
+      - name: Compilar (exe e instalador)
         shell: pwsh
         run: ./empacotar.ps1
 
@@ -62,6 +68,9 @@ jobs:
           $arq = "dist/TaskbarZ-Setup-${{ steps.versao.outputs.versao }}.exe"
           $h = (Get-FileHash $arq -Algorithm SHA256).Hash
           "$h  TaskbarZ-Setup-${{ steps.versao.outputs.versao }}.exe" | Out-File -Encoding ascii "$arq.sha256"
+          # Mesmo arquivo sem a versao no nome, para o link fixo do README.
+          Copy-Item $arq dist/TaskbarZ-Setup.exe
+          "$h  TaskbarZ-Setup.exe" | Out-File -Encoding ascii dist/TaskbarZ-Setup.exe.sha256
           "sha=$h" >> $env:GITHUB_OUTPUT
           Write-Host "SHA-256: $h"
 
@@ -97,13 +106,13 @@ jobs:
           }
 
       - name: VirusTotal das pecas (execucao manual)
-        # Diagnostico: o exe e a DLL soltos, um de cada vez (API gratuita: 4 consultas/min),
-        # para saber qual arquivo um antivirus acusa.
+        # Diagnostico: o exe solto (API gratuita: 4 consultas/min), para saber se um antivirus
+        # acusa o programa ou so o instalador.
         if: github.event_name == 'workflow_dispatch' && env.VT_API_KEY != ''
         shell: pwsh
         run: |
           $cab = @{ "x-apikey" = $env:VT_API_KEY }
-          foreach ($arq in "target/release/TaskbarZ.exe", "target/release/taskbarz_explorer.dll") {
+          foreach ($arq in "target/release/TaskbarZ.exe") {
             $envio = curl.exe -s -X POST "https://www.virustotal.com/api/v3/files" -H "x-apikey: $env:VT_API_KEY" -F "file=@$arq" | ConvertFrom-Json
             $id = $envio.data.id
             if (-not $id) { Write-Warning "$arq nao foi aceito"; continue }
@@ -146,13 +155,13 @@ jobs:
           $rascunho = ($acusam -and [int]$acusam -gt 0)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --clobber
+            gh release upload $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --clobber
             if ($rascunho) { gh release edit $tag --notes-file notas.md --draft=true }
             else { gh release edit $tag --notes-file notas.md --draft=false --latest }
           } elseif ($rascunho) {
-            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --title "Taskbar Z $v" --notes-file notas.md --draft
+            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --title "Taskbar Z $v" --notes-file notas.md --draft
           } else {
-            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" --title "Taskbar Z $v" --notes-file notas.md --latest
+            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --title "Taskbar Z $v" --notes-file notas.md --latest
           }
           if ($rascunho) { Write-Warning "Release $tag ficou como RASCUNHO: $acusam antivirus acusaram no VirusTotal."; exit 1 }
 

@@ -178,7 +178,6 @@ pub struct App {
     /// Icones de status que ja estavam na barra (os novos entram com animacao).
     status_vistos: Option<HashSet<String>>,
     tique: u64,
-    tema_explorer: win::explorer::TemaExplorer,
     tela_cheia: HashSet<isize>,
     lixeira_cheia: bool,
 }
@@ -321,7 +320,6 @@ pub fn rodar() -> i32 {
         previa_barra_ate: None,
         status_vistos: None,
         tique: 0,
-        tema_explorer: Default::default(),
         tela_cheia: HashSet::new(),
         lixeira_cheia: sistema::lixeira_cheia(),
     };
@@ -900,7 +898,6 @@ impl App {
         self.atualizar_janelas();
         self.atualizar_itens_dock();
         self.atualizar_dados(false);
-        self.tema_explorer.atualizar(&self.cfg.explorer);
         // Atualizacao automatica: 30 s depois de abrir e a cada 6 h (so na copia instalada).
         if self.cfg.atualizar_automaticamente && (self.tique == 60 || self.tique % (6 * 3600 * 2) == 0) && crate::atualizacao::instalado() {
             crate::atualizacao::verificar_em_fundo(true);
@@ -1197,7 +1194,6 @@ impl App {
             }
             WM_FOCO => {
                 self.atualizar_foco();
-                self.tema_explorer.atualizar(&self.cfg.explorer);
                 self.atualizar_janelas();
                 self.atualizar_itens_dock();
                 self.pintar();

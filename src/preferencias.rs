@@ -11,7 +11,7 @@ use eframe::egui::{
     Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, UiBuilder, Vec2, pos2, vec2,
 };
 
-use crate::config::{Comportamento, Config, EfeitoExplorer, EstiloBarra, Fixado, Lado, MaterialExplorer, Monitores, Tema};
+use crate::config::{Comportamento, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
 use crate::i18n::{tr, trf, Idioma};
 use crate::{atualizacao, logo, mouse_hider, servico, win};
 
@@ -27,6 +27,9 @@ enum Pagina {
     Explorer,
     Sobre,
 }
+
+/// Pagina do Arke (explorador de arquivos indicado na pagina Explorer).
+const ARKE: &str = "https://github.com/Koimsurai/Arke";
 
 const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
     (Pagina::Geral, "Geral", "gear-six", [0x8E, 0x8E, 0x93]),
@@ -71,31 +74,6 @@ struct Prefs {
     cfg_mod: Option<std::time::SystemTime>,
     /// Passo do tutorial aberto (None = fechado).
     tutorial: Option<usize>,
-    /// Nome digitado para salvar o material personalizado do Explorer.
-    nome_material: String,
-    /// Explorer com a DLL de uma versao anterior (checado a cada poucos segundos).
-    explorer_antigo: Checagem,
-}
-
-/// Resultado de uma checagem cara, refeita no maximo a cada 5 s.
-struct Checagem {
-    valor: bool,
-    em: Option<Instant>,
-}
-
-impl Checagem {
-    fn elapsed_ou_checa(&mut self) -> bool {
-        if self.em.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-            self.valor = win::explorer::versao_antiga_carregada();
-            self.em = Some(Instant::now());
-        }
-        self.valor
-    }
-
-    fn forcar(&mut self, v: bool) {
-        self.valor = v;
-        self.em = Some(Instant::now() + Duration::from_secs(10));
-    }
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -180,8 +158,6 @@ pub fn rodar() -> i32 {
                 quadros: 0,
                 cfg_mod: crate::config::modificado(),
                 tutorial: if cfg_tutorial { None } else { Some(0) },
-                nome_material: String::new(),
-                explorer_antigo: Checagem { valor: false, em: None },
             }))
         }),
     );
@@ -722,8 +698,7 @@ impl Prefs {
                 }
                 if botao(ui, "Restaurar padrões", false).clicked() {
                     let fixados = self.cfg.fixados.clone();
-                    let materiais = self.cfg.materiais_explorer.clone();
-                    self.cfg = Config { fixados, materiais_explorer: materiais, tutorial_visto: true, ..Config::default() };
+                    self.cfg = Config { fixados, tutorial_visto: true, ..Config::default() };
                 }
             });
         });
@@ -1175,117 +1150,24 @@ impl Prefs {
         }
     }
 
-    /// Tema Liquid Glass proprio do Explorer (sem Windhawk): acrilico atras da janela, escuro,
-    /// cantos e aro.
+    /// O Taskbar Z nao mexe mais no Explorador de Arquivos: indica o Arke, um explorador de
+    /// arquivos moderno e de codigo aberto, feito para quem quer um Explorer mais bonito.
     fn pagina_explorer(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(tr("Tema Liquid Glass do Taskbar Z para o Explorador de Arquivos. Aplicado em todas as janelas do Explorer enquanto o Taskbar Z estiver aberto; desligando, elas voltam ao normal.")).color(FRACO));
-        // Atualizou e o Explorer ainda roda a DLL antiga: o tema novo so entra reiniciando.
-        if self.cfg.explorer.ativo && self.explorer_antigo.elapsed_ou_checa() {
-            cartao(ui, "", |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(RichText::new(tr("O Explorer precisa reiniciar")).family(forte()).color(Color32::from_rgb(0xFF, 0x9F, 0x0A)));
-                        ui.label(RichText::new(tr("Ele ainda está com a versão anterior do tema. Reiniciar fecha as janelas de pastas abertas.")).size(11.5).color(FRACO));
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if botao(ui, "Reiniciar o Explorer", true).clicked() {
-                            std::thread::spawn(win::explorer::reiniciar_explorer);
-                            self.explorer_antigo.forcar(false);
-                        }
-                    });
+        ui.label(RichText::new(tr("Para um Explorador de Arquivos moderno, rápido e bonito, recomendamos o Arke: um projeto de código aberto, separado do Taskbar Z, que combina com a barra e a dock.")).color(FRACO));
+        cartao(ui, "Arke", |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(RichText::new(tr("Explorador de arquivos para Windows")).family(forte()).color(TEXTO));
+                    ui.label(RichText::new(tr("Abas, visualização rápida, temas e busca instantânea. Feito em Rust, por Koimsurai.")).size(11.5).color(FRACO));
                 });
-            });
-        }
-        let t = &mut self.cfg.explorer;
-        cartao(ui, "Tema", |ui| {
-            chave(ui, "Liquid Glass no Explorer", "Fundo translúcido do Windows atrás da janela inteira", &mut t.ativo);
-            linha(ui, "Material", "Acrílico desfoca o que está atrás; Mica usa a cor do papel de parede", |ui| {
-                segmentado(ui, &mut t.efeito, &[(EfeitoExplorer::Acrilico, "Acrílico"), (EfeitoExplorer::Mica, "Mica"), (EfeitoExplorer::MicaAlt, "Mica Alt"), (EfeitoExplorer::Personalizado, "Personalizado")]);
-            });
-            chave(ui, "Modo escuro", "Barra de título e controles escuros", &mut t.escuro);
-            chave(ui, "Cantos arredondados", "Desligado usa o canto pequeno do Windows 11", &mut t.cantos_redondos);
-            chave(ui, "Aro de vidro", "Borda fina neutra no lugar da cor de destaque do Windows", &mut t.borda_vidro);
-        });
-        if t.efeito == EfeitoExplorer::Personalizado {
-            let materiais = &mut self.cfg.materiais_explorer;
-            let nome = &mut self.nome_material;
-            let mut aviso = None;
-            cartao(ui, "Material personalizado", |ui| {
-                linha(ui, "Cor do material", "Misturada ao acrílico em toda a janela", |ui| {
-                    ui.color_edit_button_srgb(&mut t.material_cor);
-                });
-                deslizante_u(ui, "Força da cor", &mut t.material_opacidade, 0..=90, " %");
-                // Amostra: o vidro com a cor por cima.
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-                let p = ui.painter();
-                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgb(40, 60, 90));
-                for k in 0..6 {
-                    let x = r.left() + r.width() * (k as f32 + 0.5) / 6.0;
-                    p.circle_filled(pos2(x, r.center().y), 10.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30));
-                }
-                let a = (t.material_opacidade.min(100) * 255 / 100) as u8;
-                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(t.material_cor[0], t.material_cor[1], t.material_cor[2], a));
-                vidro_capsula(p, r, 12);
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(nome).hint_text(tr("Nome do material")).desired_width(180.0));
-                    if botao(ui, "Salvar material", true).clicked() {
-                        let n = if nome.trim().is_empty() { trf("Material {}", &[&(materiais.len() + 1)]) } else { nome.trim().to_string() };
-                        materiais.retain(|m| m.nome != n);
-                        materiais.push(MaterialExplorer { nome: n.clone(), cor: t.material_cor, opacidade: t.material_opacidade });
-                        nome.clear();
-                        aviso = Some(trf("Material \"{}\" salvo.", &[&n]));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if botao(ui, "Baixar o Arke", true).clicked() {
+                        win::abrir(ARKE);
                     }
                 });
-                if !materiais.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(tr("Salvos (clique para usar)")).size(11.5).color(FRACO));
-                    let mut remover = None;
-                    ui.horizontal_wrapped(|ui| {
-                        for (i, m) in materiais.iter().enumerate() {
-                            let ativo = m.cor == t.material_cor && m.opacidade == t.material_opacidade;
-                            let fonte = FontId::proportional(12.0);
-                            let larg = ui.fonts_mut(|f| f.layout_no_wrap(m.nome.clone(), fonte.clone(), TEXTO).size().x) + 56.0;
-                            let (r, resp) = ui.allocate_exact_size(vec2(larg, 32.0), Sense::click());
-                            let p = ui.painter();
-                            p.rect_filled(r, CornerRadius::same(16), Color32::from_rgba_unmultiplied(255, 255, 255, if resp.hovered() { 30 } else { 16 }));
-                            p.rect_stroke(r, CornerRadius::same(16), Stroke::new(if ativo { 2.0 } else { 1.0 }, if ativo { Color32::from_rgb(0x0A, 0x84, 0xFF) } else { Color32::from_white_alpha(40) }), StrokeKind::Inside);
-                            // Bolinha com a cor (raio 8 dentro da pilula de 16: folga de 8).
-                            let c = pos2(r.left() + 16.0, r.center().y);
-                            p.circle_filled(c, 8.0, Color32::from_rgb(m.cor[0], m.cor[1], m.cor[2]));
-                            p.circle_stroke(c, 8.0, Stroke::new(1.0, Color32::from_white_alpha(70)));
-                            p.text(pos2(r.left() + 30.0, r.center().y), egui::Align2::LEFT_CENTER, &m.nome, fonte, TEXTO);
-                            let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(16.0, 16.0));
-                            let rx = ui.interact(x, ui.id().with(("rm-material", i)), Sense::click());
-                            p.text(x.center(), egui::Align2::CENTER_CENTER, "×", FontId::proportional(14.0), if rx.hovered() { TEXTO } else { FRACO });
-                            if rx.clicked() {
-                                remover = Some(i);
-                            } else if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                t.material_cor = m.cor;
-                                t.material_opacidade = m.opacidade;
-                            }
-                        }
-                    });
-                    if let Some(i) = remover {
-                        materiais.remove(i);
-                    }
-                }
             });
-            if let Some(a) = aviso {
-                self.avisar(a);
-            }
-        }
-        let t = &mut self.cfg.explorer;
-        cartao(ui, "Personalização", |ui| {
-            chave(ui, "Barras transparentes", "Abas, endereço, faixa de comandos, Início, Galeria e detalhes sem fundo", &mut t.barras_transparentes);
-            chave(ui, "Cabeçalho das colunas em vidro", "Nome, Data de modificação, Tipo… sem a faixa preta", &mut t.cabecalho_vidro);
-            chave(ui, "Sem divisória escura", "Some a faixa preta entre a lateral e a lista", &mut t.divisoria_oculta);
-            chave(ui, "Seleção em pílula", "Hover e item escolhido em pílula de vidro com aro, na lateral e na lista", &mut t.pilula_lateral);
-            deslizante_u(ui, "Intensidade da seleção", &mut t.intensidade_selecao, 25..=300, " %");
-            chave(ui, "Vidro mesmo sem foco", "A janela não fica cinza sólida quando outra está na frente", &mut t.vidro_sem_foco);
         });
-        ui.label(RichText::new(tr("Algumas mudanças valem para as janelas abertas a partir de agora.")).size(12.0).color(FRACO));
     }
 
     fn pagina_sobre(&mut self, ui: &mut egui::Ui) {
@@ -1477,7 +1359,7 @@ const TUTORIAL: [(&str, [u8; 3], &str, &str); 7] = [
     ("list", [0x5E, 0x5C, 0xE6], "Barra de menus", "O Z abre o menu do sistema; ao lado ficam o app em foco e os menus dele. Com um menu aberto, passar o mouse por outro item troca de menu, e parar o mouse no relógio mostra o calendário."),
     ("squares-four", [0x30, 0xB0, 0xC7], "Dock", "Clique para abrir ou alternar apps. Arraste para reordenar, arraste para fora para desafixar e solte arquivos nela para fixar. Parar o mouse num app aberto mostra as miniaturas das janelas."),
     ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Ícones de status", "Rede (com botão para ligar e desligar), monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Escolha quais aparecem em Barra de Menus."),
-    ("folder-simple", [0x1E, 0x9B, 0xF0], "Explorer em vidro", "Em Explorer, ligue o tema Liquid Glass para o Explorador de Arquivos: acrílico, Mica ou um material personalizado com a sua cor, que dá para salvar e reusar."),
+    ("folder-simple", [0x1E, 0x9B, 0xF0], "Explorador de arquivos", "Quer um Explorador mais moderno? Em Explorer indicamos o Arke, um explorador de arquivos de código aberto que combina com a barra e a dock."),
     ("cursor", [0x0E, 0x7C, 0x70], "Mouse Hider", "Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora."),
     ("gear-six", [0x8E, 0x8E, 0x93], "Tudo seguro", "Para voltar à barra do Windows: botão direito na barra → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica."),
 ];

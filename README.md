@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>A Liquid Glass menu bar and dock for Windows 11.</b><br>
-  A free, open-source Windows 11 taskbar replacement with a macOS-style top menu bar, an animated dock and a glass File Explorer, built for multi-monitor setups.
+  A free, open-source Windows 11 taskbar replacement with a macOS-style top menu bar and an animated dock, built for multi-monitor setups.
 </p>
 
 <p align="center">
@@ -36,10 +36,10 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 
 - 🪟 **Menu bar on top**, with the focused app's real menus, status icons and a calendar on the clock.
 - 🚀 **Dock at the bottom** (or on the left or right), with magnification, live window thumbnails and drag-and-drop pinning.
-- 🗂 **Glass File Explorer**: acrylic, Mica or your own custom material, across the whole window.
+- 🗂 **Want a modern File Explorer too?** Pair it with [Arke](https://github.com/Koimsurai/Arke) (see [below](#file-explorer-arke)).
 - 🖥 **Multi-monitor first**: choose which displays get the bar and the dock, and give each dock its own windows.
 - 🌎 **English, Português and Español**, or follow the Windows display language.
-- 🔒 **Always reversible**: quit Taskbar Z and the Windows taskbar, cursor and File Explorer go back to factory defaults, even after a crash.
+- 🔒 **Always reversible**: quit Taskbar Z and the Windows taskbar and cursor go back to factory defaults, even after a crash.
 
 ## Features
 
@@ -65,11 +65,14 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 - Context menu: Run Again, Run as Administrator, Options, the program's own menu, Keep in Dock and Quit.
 - Position: bottom, left or right. Behavior: **Fixed** (reserves space), **Auto-hide** or **Overlay**. It hides automatically for full-screen apps.
 
-### Liquid Glass File Explorer
-- Acrylic, Mica, Mica Alt or a **custom material** in your own color and strength. You can save materials and reuse them.
-- Transparent command bar, address bar, Home, Gallery and details pane, with glass column headers.
-- **Glass pill selection** with a thin rim in both the navigation pane and the file list, plus a translucent scrollbar.
-- Everything reverts the moment Taskbar Z closes.
+### File Explorer: Arke
+Taskbar Z doesn't touch File Explorer. For a modern, fast and good-looking file manager that fits right in with the menu bar and the dock, we recommend **[Arke](https://github.com/Koimsurai/Arke)**, a separate open-source project built in Rust: tabs, quick look, themes and instant search.
+
+<p>
+  <a href="https://github.com/Koimsurai/Arke/releases/latest"><b>⬇ Get Arke</b></a> · <a href="https://github.com/Koimsurai/Arke">github.com/Koimsurai/Arke</a>
+</p>
+
+The Taskbar Z installer offers to open Arke's page at the end, and **Preferences → Explorer** has a link to it too.
 
 ### And more
 - **Mouse Hider** built in (off by default): hides the idle cursor, with a global shortcut to hide it instantly.
@@ -97,18 +100,19 @@ Measured on version 0.2.0-beta with 3 monitors (2560×1080 + 1366×768 + 900×14
 | Memory (private) | **~60 MB**, with the bar and dock on all 3 monitors |
 | Preferences window (only while open) | ~86 MB, 0.05% CPU |
 | Windows service (optional) | ~2 MB, 0% CPU |
-| File Explorer theme (DLL inside Explorer) | 0.27 MB; it only paints and does no work while idle |
 | Download | 9.4 MB installer (app 8.8 MB) |
 
 <sub>Test machine: AMD Ryzen 5 1600 (6 cores / 12 threads), 24 GB RAM, Windows 11. Memory grows with the number and resolution of monitors, since each bar and dock keeps its own image.</sub>
 
 ## Installation
 
-1. Download **`TaskbarZ-Setup-<version>.exe`** from the [latest release](https://github.com/asguth/taskbar-z/releases/latest).
-2. Run it. It installs per user (no administrator needed) to `%LocalAppData%\Programs\TaskbarZ`, adds a Start menu shortcut and starts with Windows.
+1. Download **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (always the latest version; each [release](https://github.com/asguth/taskbar-z/releases/latest) also has it as `TaskbarZ-Setup-<version>.exe`, with its `.sha256`).
+2. Run it. The setup wizard follows the Windows light or dark theme and installs per user (no administrator needed) to `%LocalAppData%\Programs\TaskbarZ`, with a Start menu shortcut (and, if you want, one on the desktop). It starts with Windows.
 3. Taskbar Z opens with a short tutorial. You can skip it.
+4. Optional: get [Arke](https://github.com/Koimsurai/Arke) for a modern File Explorer.
 
-**Uninstall:** Settings → Apps → Installed apps → Taskbar Z → Uninstall.
+**Updates** install by themselves in the background (Preferences → General → Update automatically).
+**Uninstall:** Settings → Apps → Installed apps → Taskbar Z → Uninstall. It asks whether to keep your settings for next time.
 **Get the Windows taskbar back at any time:** right-click the menu bar → **Quit Taskbar Z**.
 
 ### Requirements
@@ -120,19 +124,19 @@ Measured on version 0.2.0-beta with 3 monitors (2560×1080 + 1366×768 + 900×14
 <details>
 <summary><b>Does it work on Windows 10?</b></summary>
 
-Taskbar Z is built for **Windows 11**. It relies on Windows 11 DWM materials (Mica, acrylic backdrops, rounded corners) and the Windows 11 File Explorer.
+Taskbar Z is built for **Windows 11**. It relies on Windows 11 DWM materials (Mica, acrylic backdrops, rounded corners).
 </details>
 
 <details>
 <summary><b>Is it safe? My antivirus flagged it.</b></summary>
 
-Taskbar Z is open source under GPL-3.0, and every release is built from this repository. To theme File Explorer from the inside, it loads a small DLL into Explorer through the official XAML diagnostics API (the same mechanism dev tools use). Some antivirus heuristics dislike that pattern. If yours raises a false positive, please [open an issue](https://github.com/asguth/taskbar-z/issues/new) with the antivirus name so we can report it to the vendor.
+Taskbar Z is open source under GPL-3.0, and every release is built from this repository on GitHub Actions. It doesn't inject anything into other programs. New, unsigned programs sometimes trip generic machine-learning heuristics; if yours raises a false positive, please [open an issue](https://github.com/asguth/taskbar-z/issues/new) with the antivirus name so we can report it to the vendor.
 </details>
 
 <details>
 <summary><b>How do I restore the original Windows taskbar?</b></summary>
 
-Quit Taskbar Z (right-click the bar → Quit Taskbar Z). The Windows taskbar, the cursor and File Explorer return to their defaults automatically. In an emergency, run `TaskbarZ.exe --restaurar`.
+Quit Taskbar Z (right-click the bar → Quit Taskbar Z). The Windows taskbar and the cursor return to their defaults automatically. In an emergency, run `TaskbarZ.exe --restaurar`.
 </details>
 
 <details>
@@ -162,11 +166,11 @@ Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) 
 
 ```powershell
 # Requires Rust (stable, edition 2024) and the MSVC toolchain
-cargo build --release -p taskbar-z -p taskbarz-explorer
+cargo build --release
 .\target\release\TaskbarZ.exe              # the shell (menu bar + dock)
 .\target\release\TaskbarZ.exe --config     # Preferences
 .\target\release\TaskbarZ.exe --sair       # quit and restore the Windows taskbar
-.\empacotar.ps1                            # builds dist\TaskbarZ-Setup-<version>.exe
+.\empacotar.ps1                            # builds dist\TaskbarZ-Setup-<version>.exe (needs Inno Setup 6.7.4+)
 ```
 
 **Releases are built by GitHub Actions**, on a clean Windows machine, straight from the tagged commit ([workflow](.github/workflows/release.yml)). Each release links its build log and lists the installer's SHA-256 so you can check that what you downloaded is exactly what was built from this code.
@@ -179,8 +183,8 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `src/shell` | Menu bar, dock, menus and thumbnails (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Preferences window (egui) |
 | `src/i18n.rs` | Languages (pt-BR source, English and Spanish) |
-| `explorer-tap` | DLL that themes File Explorer from the inside |
-| `instalador` | Per-user installer with auto-update |
+| `installer` | Inno Setup script for the per-user installer (`taskbarz.iss`) and its wizard images |
+| `src/atualizacao.rs` | Automatic updates from GitHub releases |
 
 ## Known limitations
 - Brightness control only works on displays with DDC/CI (usually external monitors).
@@ -191,7 +195,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 Taskbar Z is not code-signed yet. Once it is, Windows releases will be signed using a free code signing certificate provided by the [SignPath Foundation](https://signpath.org), with the certificate issued by [SignPath.io](https://signpath.io).
 
 - Only builds made by the [GitHub Actions release workflow](.github/workflows/release.yml) from a tag in this repository are signed — never a build made on a personal machine. Each release lists the commit it was built from and the SHA-256 of the installer.
-- What gets signed: `TaskbarZ.exe`, `taskbarz_explorer.dll` (the File Explorer theme) and the installer `TaskbarZ-Setup-<version>.exe`.
+- What gets signed: `TaskbarZ.exe` and the installer `TaskbarZ-Setup-<version>.exe`.
 
 **Team roles**
 
@@ -221,4 +225,4 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/asguth/tas
 
 [GNU GPL v3](LICENSE). Icons by [Phosphor](https://phosphoricons.com) (MIT, `assets/icones/LICENSE-phosphor`).
 
-<sub>Keywords: Windows 11 taskbar replacement, macOS menu bar for Windows, macOS dock for Windows 11, Liquid Glass Windows theme, glass File Explorer, acrylic Explorer, Mica, transparent taskbar, multi-monitor taskbar, Rust desktop app, open source.</sub>
+<sub>Keywords: Windows 11 taskbar replacement, macOS menu bar for Windows, macOS dock for Windows 11, Liquid Glass Windows theme, Mica, transparent taskbar, multi-monitor taskbar, Rust desktop app, open source.</sub>

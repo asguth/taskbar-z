@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Barra de menus e dock em Liquid Glass para Windows 11.</b><br>
-  Substituto gratuito e de código aberto da barra de tarefas do Windows 11, com barra de menus no estilo do macOS, dock animada e Explorador de Arquivos de vidro, pensado para vários monitores.
+  Substituto gratuito e de código aberto da barra de tarefas do Windows 11, com barra de menus no estilo do macOS e dock animada, pensado para vários monitores.
 </p>
 
 <p align="center">
@@ -36,10 +36,10 @@ O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menu
 
 - 🪟 **Barra de menus no topo**, com os menus reais do app em foco, ícones de status e calendário no relógio.
 - 🚀 **Dock embaixo** (ou na esquerda ou na direita), com lupa, miniaturas ao vivo das janelas e fixar arrastando.
-- 🗂 **Explorador de Arquivos de vidro**: acrílico, Mica ou um material personalizado na janela inteira.
+- 🗂 **Quer um Explorador de Arquivos moderno também?** Use junto o [Arke](https://github.com/Koimsurai/Arke) (veja [abaixo](#explorador-de-arquivos-arke)).
 - 🖥 **Feito para vários monitores**: escolha quais telas têm barra e dock, e cada dock com as janelas da própria tela.
 - 🌎 **Português, English e Español**, ou o idioma do Windows.
-- 🔒 **Sempre reversível**: fechou o Taskbar Z, a barra do Windows, o cursor e o Explorador voltam ao padrão de fábrica, até depois de um crash.
+- 🔒 **Sempre reversível**: fechou o Taskbar Z, a barra do Windows e o cursor voltam ao padrão de fábrica, até depois de um crash.
 
 ## Recursos
 
@@ -65,11 +65,14 @@ O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menu
 - Menu de contexto: Executar de novo, Executar como administrador, Opções, menu do próprio programa, Manter na Dock e Encerrar.
 - Posição: embaixo, esquerda ou direita. Comportamento: **Fixa** (reserva espaço), **Auto-ocultar** ou **Sobreposta**. Some sozinha com app em tela cheia.
 
-### Explorador de Arquivos em Liquid Glass
-- Acrílico, Mica, Mica Alt ou **material personalizado** com a sua cor e força. Dá para salvar e reusar.
-- Faixa de comandos, endereço, Início, Galeria e detalhes transparentes, com cabeçalho das colunas em vidro.
-- **Seleção em pílula de vidro** com aro na lateral e na lista, e barra de rolagem translúcida.
-- Tudo volta ao normal no instante em que o Taskbar Z fecha.
+### Explorador de Arquivos: Arke
+O Taskbar Z não mexe no Explorador de Arquivos. Para um gerenciador de arquivos moderno, rápido e bonito, que combina com a barra de menus e a dock, recomendamos o **[Arke](https://github.com/Koimsurai/Arke)**, um projeto de código aberto separado, feito em Rust: abas, visualização rápida, temas e busca instantânea.
+
+<p>
+  <a href="https://github.com/Koimsurai/Arke/releases/latest"><b>⬇ Baixar o Arke</b></a> · <a href="https://github.com/Koimsurai/Arke">github.com/Koimsurai/Arke</a>
+</p>
+
+O instalador do Taskbar Z oferece abrir a página do Arke no final, e **Preferências → Explorer** também tem o link.
 
 ### E mais
 - **Mouse Hider** embutido (desligado por padrão): esconde o cursor parado, com atalho global para esconder na hora.
@@ -97,18 +100,19 @@ Medido na versão 0.2.0-beta com 3 monitores (2560×1080 + 1366×768 + 900×1440
 | Memória (privada) | **~60 MB**, com barra e dock nos 3 monitores |
 | Janela de Preferências (só enquanto aberta) | ~86 MB, 0,05% de CPU |
 | Serviço do Windows (opcional) | ~2 MB, 0% de CPU |
-| Tema do Explorador (DLL dentro do Explorer) | 0,27 MB; só pinta e não faz nada parado |
 | Download | instalador de 9,4 MB (app de 8,8 MB) |
 
 <sub>Máquina de teste: AMD Ryzen 5 1600 (6 núcleos / 12 threads), 24 GB de RAM, Windows 11. A memória cresce com a quantidade e a resolução dos monitores, porque cada barra e cada dock guardam a própria imagem.</sub>
 
 ## Instalação
 
-1. Baixe o **`TaskbarZ-Setup-<versão>.exe`** da [última release](https://github.com/asguth/taskbar-z/releases/latest).
-2. Rode. Ele instala só para o seu usuário (sem administrador) em `%LocalAppData%\Programs\TaskbarZ`, cria o atalho no Menu Iniciar e abre com o Windows.
+1. Baixe o **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (sempre a versão mais recente; cada [release](https://github.com/asguth/taskbar-z/releases/latest) também traz o arquivo como `TaskbarZ-Setup-<versão>.exe`, com o `.sha256`).
+2. Rode. O assistente segue o tema claro ou escuro do Windows e instala só para o seu usuário (sem administrador) em `%LocalAppData%\Programs\TaskbarZ`, com atalho no Menu Iniciar (e, se quiser, na área de trabalho). Ele abre com o Windows.
 3. O Taskbar Z abre com um tutorial curto. Dá para pular.
+4. Opcional: instale o [Arke](https://github.com/Koimsurai/Arke) para ter um Explorador de Arquivos moderno.
 
-**Desinstalar:** Configurações → Aplicativos → Aplicativos instalados → Taskbar Z → Desinstalar.
+**Atualizações** se instalam sozinhas em segundo plano (Preferências → Geral → Atualizar automaticamente).
+**Desinstalar:** Configurações → Aplicativos → Aplicativos instalados → Taskbar Z → Desinstalar. Ele pergunta se guarda suas configurações para a próxima vez.
 **Voltar para a barra do Windows a qualquer momento:** botão direito na barra de menus → **Sair do Taskbar Z**.
 
 ### Requisitos
@@ -120,19 +124,19 @@ Medido na versão 0.2.0-beta com 3 monitores (2560×1080 + 1366×768 + 900×1440
 <details>
 <summary><b>Funciona no Windows 10?</b></summary>
 
-O Taskbar Z é feito para o **Windows 11**. Ele usa os materiais do DWM do Windows 11 (Mica, fundo acrílico, cantos arredondados) e o Explorador de Arquivos do Windows 11.
+O Taskbar Z é feito para o **Windows 11**. Ele usa os materiais do DWM do Windows 11 (Mica, fundo acrílico, cantos arredondados).
 </details>
 
 <details>
 <summary><b>É seguro? Meu antivírus acusou.</b></summary>
 
-O Taskbar Z é código aberto (GPL-3.0), e cada versão é compilada a partir deste repositório. Para aplicar o tema no Explorador por dentro, ele carrega uma DLL pequena no Explorer pela API oficial de diagnóstico do XAML (o mesmo mecanismo das ferramentas de desenvolvedor). Algumas heurísticas de antivírus desconfiam desse padrão. Se o seu acusar um falso positivo, [abra uma issue](https://github.com/asguth/taskbar-z/issues/new) com o nome do antivírus para reportarmos ao fabricante.
+O Taskbar Z é código aberto (GPL-3.0), e cada versão é compilada a partir deste repositório no GitHub Actions. Ele não injeta nada em outros programas. Programas novos e sem assinatura às vezes caem em heurísticas genéricas de aprendizado de máquina; se o seu acusar um falso positivo, [abra uma issue](https://github.com/asguth/taskbar-z/issues/new) com o nome do antivírus para reportarmos ao fabricante.
 </details>
 
 <details>
 <summary><b>Como volto para a barra de tarefas original?</b></summary>
 
-Feche o Taskbar Z (botão direito na barra → Sair do Taskbar Z). A barra do Windows, o cursor e o Explorador voltam ao padrão sozinhos. Em emergência, rode `TaskbarZ.exe --restaurar`.
+Feche o Taskbar Z (botão direito na barra → Sair do Taskbar Z). A barra do Windows e o cursor voltam ao padrão sozinhos. Em emergência, rode `TaskbarZ.exe --restaurar`.
 </details>
 
 <details>
@@ -162,11 +166,11 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 
 ```powershell
 # Precisa do Rust (stable, edition 2024) e do toolchain MSVC
-cargo build --release -p taskbar-z -p taskbarz-explorer
+cargo build --release
 .\target\release\TaskbarZ.exe              # o shell (barra + dock)
 .\target\release\TaskbarZ.exe --config     # Preferências
 .\target\release\TaskbarZ.exe --sair       # fecha e devolve a barra do Windows
-.\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe
+.\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe (precisa do Inno Setup 6.7.4+)
 ```
 
 **As releases são compiladas pelo GitHub Actions**, numa máquina Windows limpa, direto do commit da tag ([workflow](.github/workflows/release.yml)). Cada release traz o link do log da compilação e o SHA-256 do instalador, para você conferir que o que baixou é exatamente o que saiu deste código.
@@ -179,8 +183,8 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `src/shell` | Barra de menus, dock, menus e miniaturas (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Janela de Preferências (egui) |
 | `src/i18n.rs` | Idiomas (português como fonte, inglês e espanhol) |
-| `explorer-tap` | DLL que aplica o tema no Explorador por dentro |
-| `instalador` | Instalador por usuário com atualização automática |
+| `installer` | Script do Inno Setup do instalador por usuário (`taskbarz.iss`) e as imagens do assistente |
+| `src/atualizacao.rs` | Atualização automática pelas releases do GitHub |
 
 ## Limites conhecidos
 - Brilho só em monitores com DDC/CI (normalmente os externos).
@@ -191,7 +195,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 O Taskbar Z ainda não tem assinatura digital. Quando tiver, as versões para Windows serão assinadas com um certificado de assinatura de código gratuito fornecido pela [SignPath Foundation](https://signpath.org), emitido pela [SignPath.io](https://signpath.io).
 
 - Só são assinados os builds feitos pelo [workflow de release do GitHub Actions](.github/workflows/release.yml) a partir de uma tag deste repositório, nunca um build feito num computador pessoal. Cada release informa o commit de origem e o SHA-256 do instalador.
-- O que é assinado: `TaskbarZ.exe`, `taskbarz_explorer.dll` (o tema do Explorador de Arquivos) e o instalador `TaskbarZ-Setup-<versão>.exe`.
+- O que é assinado: `TaskbarZ.exe` e o instalador `TaskbarZ-Setup-<versão>.exe`.
 
 **Papéis da equipe**
 
@@ -221,4 +225,4 @@ Relatos de erro e ideias são bem-vindos: [abra uma issue](https://github.com/as
 
 [GNU GPL v3](LICENSE). Ícones da [Phosphor](https://phosphoricons.com) (MIT, `assets/icones/LICENSE-phosphor`).
 
-<sub>Palavras-chave: substituto da barra de tarefas do Windows 11, barra de menus do macOS no Windows, dock do macOS para Windows 11, tema Liquid Glass para Windows, Explorador de Arquivos transparente, Explorer acrílico, Mica, barra de tarefas transparente, multi-monitor, app em Rust, código aberto.</sub>
+<sub>Palavras-chave: substituto da barra de tarefas do Windows 11, barra de menus do macOS no Windows, dock do macOS para Windows 11, tema Liquid Glass para Windows, Mica, barra de tarefas transparente, multi-monitor, app em Rust, código aberto.</sub>

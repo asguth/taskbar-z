@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "explorer-tap", "instalador"]
+members = ["."]
 default-members = ["."]
 
 [package]

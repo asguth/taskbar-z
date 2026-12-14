@@ -324,8 +324,3 @@ fn accent(hwnd: isize, estado: u32) {
         DwmSetWindowAttribute(hwnd as HWND, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const cantos).cast(), 4);
     }
 }
-
-/// Accent de outra janela (usado pelo Liquid Glass no Explorer).
-pub fn accent_publico(hwnd: isize, estado: u32) {
-    accent(hwnd, estado);
-}

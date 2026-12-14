@@ -229,74 +229,6 @@ impl Default for MouseHider {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EfeitoExplorer {
-    /// Acrilico (desfoque + matiz), o padrao.
-    Acrilico,
-    Mica,
-    MicaAlt,
-    /// Acrilico com a cor e a forca escolhidas pelo usuario (material_cor/material_opacidade).
-    Personalizado,
-}
-
-/// Um material personalizado salvo pelo usuario (nome, cor e forca da cor).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct MaterialExplorer {
-    pub nome: String,
-    pub cor: [u8; 3],
-    pub opacidade: u32,
-}
-
-/// Tema proprio do Taskbar Z para o Explorador de Arquivos (aplicado pelo DWM, sem mods).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ExplorerTema {
-    pub ativo: bool,
-    pub efeito: EfeitoExplorer,
-    pub escuro: bool,
-    /// Cantos arredondados do Windows 11 (redondos ou mais discretos).
-    pub cantos_redondos: bool,
-    /// Borda fina translucida no lugar da borda colorida do Windows.
-    pub borda_vidro: bool,
-    // Lidos pela DLL do tema dentro do Explorer (explorer-tap):
-    /// Abas, endereco, faixa de comandos, Inicio, Galeria e detalhes sem fundo.
-    pub barras_transparentes: bool,
-    /// Vidro continua quando a janela perde o foco.
-    pub vidro_sem_foco: bool,
-    /// Selecao e hover da lateral em pilula translucida.
-    pub pilula_lateral: bool,
-    /// Cabecalho das colunas (Nome, Data...) em vidro.
-    pub cabecalho_vidro: bool,
-    /// Sem a faixa escura entre a lateral e a lista.
-    pub divisoria_oculta: bool,
-    /// Forca das pilulas de selecao, em % (100 = padrao).
-    pub intensidade_selecao: u32,
-    /// Material personalizado: cor da matiz e quanto dela entra no vidro (0..100 %).
-    /// (So campos simples aqui: a DLL do Explorer le este bloco como texto ate o primeiro "}".)
-    pub material_cor: [u8; 3],
-    pub material_opacidade: u32,
-}
-
-impl Default for ExplorerTema {
-    fn default() -> Self {
-        Self {
-            ativo: false,
-            efeito: EfeitoExplorer::Acrilico,
-            escuro: true,
-            cantos_redondos: true,
-            borda_vidro: true,
-            barras_transparentes: true,
-            vidro_sem_foco: true,
-            pilula_lateral: true,
-            cabecalho_vidro: true,
-            divisoria_oculta: true,
-            intensidade_selecao: 100,
-            material_cor: [28, 32, 48],
-            material_opacidade: 35,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -306,15 +238,12 @@ pub struct Config {
     pub fixados: Vec<Fixado>,
     pub ocultar_barra_windows: bool,
     pub mouse_hider: MouseHider,
-    pub explorer: ExplorerTema,
     /// Procura versoes novas no GitHub e instala sozinho (so na copia instalada).
     pub atualizar_automaticamente: bool,
     /// Ao abrir, fica so na barra/dock (sem abrir as Preferencias).
     pub iniciar_minimizado: bool,
     /// O tutorial de primeira abertura ja foi visto (ou pulado).
     pub tutorial_visto: bool,
-    /// Materiais personalizados do Explorer salvos pelo usuario.
-    pub materiais_explorer: Vec<MaterialExplorer>,
     /// Versao do Taskbar Z que gravou este arquivo (para o backup antes de atualizar).
     pub versao: String,
     /// Idioma da interface (Sistema = o do Windows).
@@ -335,11 +264,9 @@ impl Default for Config {
             fixados: fixados_padrao(),
             ocultar_barra_windows: true,
             mouse_hider: MouseHider::default(),
-            explorer: ExplorerTema::default(),
             atualizar_automaticamente: true,
             iniciar_minimizado: true,
             tutorial_visto: false,
-            materiais_explorer: Vec::new(),
             versao: String::new(),
             idioma: crate::i18n::Idioma::Sistema,
             seguir_fixados_windows: true,

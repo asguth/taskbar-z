@@ -5,7 +5,6 @@ pub mod apps;
 pub mod assinc;
 pub mod audio;
 pub mod bandeja;
-pub mod explorer;
 pub mod icones;
 pub mod janelas;
 pub mod sistema;
