@@ -1,4 +1,4 @@
-﻿﻿; Instalador do Taskbar Z (Inno Setup 6.7.4 ou mais novo), no mesmo modelo do instalador do Arke:
+﻿; Instalador do Taskbar Z (Inno Setup 6.7.4 ou mais novo), no mesmo modelo do instalador do Arke:
 ; assistente moderno que segue o tema claro/escuro do Windows, por usuario (sem administrador).
 ;
 ;   iscc /DAppVersion=0.3.0-beta /DSourceExe=..\target\release\TaskbarZ.exe /O..\dist installer\taskbarz.iss
