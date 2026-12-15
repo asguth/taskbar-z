@@ -65,7 +65,6 @@ pub fn suavizar(t: f32) -> f32 {
 pub enum Cmd {
     Nada,
     Abrir(String),
-    AbrirCom(String, String),
     AbrirAdmin(String),
     MostrarNaPasta(String),
     Preferencias,
@@ -99,6 +98,8 @@ pub enum Cmd {
     /// Desliga/religa os adaptadores de rede conectados.
     Rede,
     Bluetooth,
+    /// Conecta numa rede Wi-Fi pelo perfil salvo.
+    ConectarWifi(String),
     Midia(u8),
     MouseHider,
     Fixar(String),
@@ -133,6 +134,8 @@ pub struct Dados {
     pub teclados: usize,
     pub bateria: (bool, bool, u8),
     pub mouse_hider: bool,
+    /// Radio Bluetooth: None = sem adaptador.
+    pub bluetooth: Option<bool>,
 }
 
 pub struct App {
@@ -427,9 +430,6 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
         Cmd::Abrir(a) => {
             win::abrir(&a);
         }
-        Cmd::AbrirCom(a, b) => {
-            win::abrir_com(&a, &b);
-        }
         Cmd::AbrirAdmin(a) => {
             win::abrir_admin(&a, "");
         }
@@ -470,6 +470,7 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
         Cmd::Wifi => assinc::pedir(assinc::Pedido::AlternarWifi),
         Cmd::Rede => sistema::alternar_rede(),
         Cmd::Bluetooth => assinc::pedir(assinc::Pedido::AlternarBluetooth),
+        Cmd::ConectarWifi(perfil) => assinc::pedir(assinc::Pedido::ConectarWifi(perfil)),
         Cmd::Midia(n) => assinc::pedir(match n {
             1 => assinc::Pedido::Proxima,
             2 => assinc::Pedido::Anterior,
@@ -518,7 +519,6 @@ fn escolhido(m: &Monitor, modo: Monitores, lista: &[String]) -> bool {
 }
 
 const DIAS: [&str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-const MESES: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 impl App {
     // ------------------------------------------------------------ montagem
@@ -726,6 +726,9 @@ impl App {
         mudou |= tec != self.dados.teclado;
         self.dados.teclado = tec;
         self.dados.mouse_hider = mouse_hider::ativo();
+        let bt = assinc::retrato().bluetooth;
+        mudou |= bt != self.dados.bluetooth;
+        self.dados.bluetooth = bt;
         if tudo || self.tique % 10 == 0 {
             self.dados.rede = sistema::rede();
             self.dados.teclados = sistema::layouts().len();
@@ -842,10 +845,6 @@ impl App {
                 }
             }
         }
-    }
-
-    pub fn icone(&self, chave: &str, lado: u32) -> Option<Rc<Pixmap>> {
-        carregar_icone(&self.icones, chave, lado)
     }
 
     // ------------------------------------------------------------ desenho
@@ -1813,7 +1812,7 @@ impl App {
                     && let Alvo::Cmd(c) = alvo.hits[i].alvo.clone()
                 {
                     // Controles que mudam estado e mantem o painel aberto (como no macOS).
-                    let fica = matches!(c, Cmd::Wifi | Cmd::Rede | Cmd::Bluetooth | Cmd::Mudo | Cmd::Microfone | Cmd::Midia(_) | Cmd::MouseHider | Cmd::Saida(_) | Cmd::Plano(..) | Cmd::ModoEscuro | Cmd::Calendario(_));
+                    let fica = matches!(c, Cmd::Wifi | Cmd::ConectarWifi(_) | Cmd::Rede | Cmd::Bluetooth | Cmd::Mudo | Cmd::Microfone | Cmd::Midia(_) | Cmd::MouseHider | Cmd::Saida(_) | Cmd::Plano(..) | Cmd::ModoEscuro | Cmd::Calendario(_));
                     if !fica {
                         self.fechar_popup();
                     }

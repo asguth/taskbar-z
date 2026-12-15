@@ -595,8 +595,6 @@ pub fn dia_semana(ano: i32, mes: u32, dia: u32) -> u32 {
     ((a + a / 4 - a / 100 + a / 400 + T[(mes - 1) as usize] + dia as i32).rem_euclid(7)) as u32
 }
 
-pub const MESES: [&str; 12] = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-
 fn calendario(ctx: &mut Ctx, ano: i32, mes: u32, hoje: (i32, u32, u32), x: f32, y: f32, w: f32) -> f32 {
     let s = ctx.s;
     let e = ctx.e;

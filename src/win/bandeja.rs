@@ -82,10 +82,18 @@ pub fn icones() -> Vec<Icone> {
         }
         vivo
     });
-    // Os do proprio Explorer (som, rede...) a barra do Windows desenha por conta propria.
+    // Som, rede, energia... do Explorer ja sao icones da barra; o resto que ele registra
+    // (Bluetooth, remover hardware, Windows Update) aparece como na barra do Windows.
     let mut explorer = 0u32;
     unsafe { GetWindowThreadProcessId(barra_explorer(), &mut explorer) };
-    v.iter().filter(|i| !i.oculto && i.pid != eu && i.pid != explorer && i.callback != 0).cloned().collect()
+    v.iter().filter(|i| !i.oculto && i.pid != eu && !(i.pid == explorer && i.guid.is_some_and(|g| e_do_sistema(&g)))).cloned().collect()
+}
+
+/// GUIDs 7820AE7x-23E3-4229-82C1-E41CB67D5B9C: icones de sistema do Explorer (som, rede,
+/// energia, microfone...). Bytes como no NOTIFYICONDATA (Data1..3 little-endian).
+fn e_do_sistema(g: &[u8; 16]) -> bool {
+    const RESTO: [u8; 15] = [0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C];
+    g[0] & 0xF0 == 0x70 && g[1..] == RESTO
 }
 
 /// Clique no icone como a barra do Windows faz: botao desce, sobe e, na versao 4,
@@ -307,5 +315,18 @@ fn notificacao(d: &[u8]) -> bool {
             true
         }
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn guid_de_sistema() {
+        // 7820AE73-23E3-4229-82C1-E41CB67D5B9C (volume)
+        let vol = [0x73, 0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C];
+        assert!(super::e_do_sistema(&vol));
+        let mut outro = vol;
+        outro[15] = 0;
+        assert!(!super::e_do_sistema(&outro));
     }
 }

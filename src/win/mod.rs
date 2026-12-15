@@ -7,6 +7,7 @@ pub mod audio;
 pub mod bandeja;
 pub mod icones;
 pub mod janelas;
+pub mod sem_fio;
 pub mod sistema;
 
 use std::ffi::{OsStr, c_void};
@@ -191,10 +192,6 @@ pub fn cursor() -> POINT {
     p
 }
 
-pub fn dentro(r: &RECT, p: POINT) -> bool {
-    p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
-}
-
 // ---------------------------------------------------------------- processos
 
 pub fn exe_do_pid(pid: u32) -> Option<String> {
@@ -346,10 +343,6 @@ pub const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\The
 
 pub fn sistema_escuro() -> bool {
     ler_dword(HKEY_CURRENT_USER, PERSONALIZE, "SystemUsesLightTheme").is_some_and(|v| v == 0)
-}
-
-pub fn apps_escuros() -> bool {
-    ler_dword(HKEY_CURRENT_USER, PERSONALIZE, "AppsUseLightTheme").is_some_and(|v| v == 0)
 }
 
 /// Liga o processo em DPI por monitor (v2): cada barra nitida no proprio monitor.

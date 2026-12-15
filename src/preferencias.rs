@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, ColorImage, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Layout, Margin, Pos2,
-    Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, UiBuilder, Vec2, pos2, vec2,
+    Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, UiBuilder, pos2, vec2,
 };
 
-use crate::config::{Comportamento, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
+use crate::config::{AnimacaoAbrir, Comportamento, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
 use crate::i18n::{tr, trf, Idioma};
 use crate::{atualizacao, logo, mouse_hider, servico, win};
 
@@ -39,10 +39,10 @@ const ARKE_COR: [u8; 3] = [0xC2, 0x41, 0x0C];
 const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
     (Pagina::Geral, "Geral", "gear-six", [0x8E, 0x8E, 0x93]),
     (Pagina::Aparencia, "Aparência", "palette", [0x0A, 0x84, 0xFF]),
+    (Pagina::Monitores, "Monitores", "monitor", [0x7D, 0x4C, 0xFF]),
     (Pagina::Barra, "Barra de Menus", "list", [0x5E, 0x5C, 0xE6]),
     (Pagina::Dock, "Dock", "squares-four", [0x30, 0xB0, 0xC7]),
     (Pagina::Fixados, "Apps Fixados", "push-pin", [0xFF, 0x9F, 0x0A]),
-    (Pagina::Monitores, "Monitores", "monitor", [0x7D, 0x4C, 0xFF]),
     (Pagina::MouseHider, "Mouse Hider", "cursor", [0x0E, 0x7C, 0x70]),
     (Pagina::Explorer, "Arke", "folder-simple", ARKE_COR),
     (Pagina::Sobre, "Sobre", "info", [0xBF, 0x5A, 0xF2]),
@@ -785,9 +785,10 @@ impl Prefs {
     fn itens_laterais(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (pg, nome, glifo, cor) in PAGINAS {
-            if pg == Pagina::Fixados || pg == Pagina::MouseHider {
+            // Grupos: sistema (sem titulo), barra e dock, extras.
+            if pg == Pagina::Barra || pg == Pagina::MouseHider {
                 ui.add_space(8.0);
-                let txt = if pg == Pagina::Fixados { "Dock" } else { "Extras" };
+                let txt = if pg == Pagina::Barra { "Barra e Dock" } else { "Extras" };
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
                     ui.label(RichText::new(tr(txt)).size(11.0).color(FRACO));
@@ -881,9 +882,6 @@ impl Prefs {
                     && let Ok(exe) = std::env::current_exe()
                 {
                     let _ = std::process::Command::new(exe).spawn();
-                }
-                if botao(ui, "Abrir pasta de configuração", false).clicked() {
-                    win::abrir(&crate::config::pasta().to_string_lossy());
                 }
                 if botao(ui, "Restaurar padrões", false).clicked() {
                     let fixados = self.cfg.fixados.clone();
@@ -1034,12 +1032,6 @@ impl Prefs {
         });
     }
 
-    fn escolha_monitores(ui: &mut egui::Ui, modo: &mut Monitores) {
-        linha(ui, "Mostrar em", "Em \"Escolhidos\", marque os monitores na página Monitores", |ui| {
-            segmentado(ui, modo, &[(Monitores::Todos, "Todos"), (Monitores::Principal, "Principal"), (Monitores::Escolhidos, "Escolhidos")]);
-        });
-    }
-
     fn comportamento(ui: &mut egui::Ui, c: &mut Comportamento) {
         linha(ui, "Comportamento", "Fixa reserva espaço; Sobreposta fica por cima das janelas", |ui| {
             segmentado(ui, c, &[(Comportamento::Fixa, "Fixa"), (Comportamento::AutoOcultar, "Auto-ocultar"), (Comportamento::Sobreposta, "Sobreposta")]);
@@ -1049,14 +1041,13 @@ impl Prefs {
     fn pagina_barra(&mut self, ui: &mut egui::Ui) {
         let antes = self.cfg.barra.clone();
         let mut glifos = HashMap::new();
-        for n in ["network", "monitor", "battery-high", "speaker-high", "triangulo-baixo", "keyboard", "cursor", "sliders-horizontal"] {
+        for n in ["network", "bluetooth", "monitor", "battery-high", "speaker-high", "triangulo-baixo", "keyboard", "cursor", "sliders-horizontal"] {
             glifos.insert(n, self.glifo(ui.ctx(), n));
         }
         let g = |n: &str| glifos.get(n).copied().flatten();
         let b = &mut self.cfg.barra;
         cartao(ui, "Barra de menus", |ui| {
             chave(ui, "Mostrar a barra de menus", "", &mut b.ativa);
-            Self::escolha_monitores(ui, &mut b.monitores);
             Self::comportamento(ui, &mut b.comportamento);
             linha(ui, "Estilo", "", |ui| segmentado(ui, &mut b.estilo, &[(EstiloBarra::LarguraTotal, "Largura total"), (EstiloBarra::Flutuante, "Flutuante")]));
             deslizante_u(ui, "Altura", &mut b.altura, 22..=48, " px");
@@ -1072,6 +1063,9 @@ impl Prefs {
                 deslizante_ms(ui, "Atraso para mostrar", "Tempo com o mouse na borda de cima até a barra descer", &mut b.atraso_mostrar_ms, 2000);
                 deslizante_ms(ui, "Atraso para ocultar", "Tempo com o mouse fora até a barra subir", &mut b.atraso_ocultar_ms, 5000);
             });
+        }
+        if self.lista_status.arrasto.is_some() {
+            previa_no_shell(false);
         }
         let lista = &mut self.lista_status;
         cartao(ui, "Ícones de status", |ui| {
@@ -1096,6 +1090,7 @@ impl Prefs {
         let info = |k: &str| -> (&'static str, [u8; 3], &'static str, &'static str) {
             match k {
                 "Rede" => ("network", [0x0A, 0x84, 0xFF], "Rede", ""),
+                "Bluetooth" => ("bluetooth", [0x00, 0x7A, 0xFF], "Bluetooth", ""),
                 "Monitor" => ("monitor", [0x7D, 0x4C, 0xFF], "Monitores e brilho", ""),
                 "Energia" => ("battery-high", [0x34, 0xC7, 0x59], "Energia", ""),
                 "Volume" => ("speaker-high", [0xFF, 0x37, 0x5F], "Som", "Role a roda do mouse sobre o ícone para mudar o volume"),
@@ -1148,7 +1143,6 @@ impl Prefs {
         let d = &mut self.cfg.dock;
         cartao(ui, "Dock", |ui| {
             chave(ui, "Mostrar a dock", "", &mut d.ativa);
-            Self::escolha_monitores(ui, &mut d.monitores);
             linha(ui, "Posição na tela", "", |ui| segmentado(ui, &mut d.lado, &[(Lado::Esquerda, "Esquerda"), (Lado::Inferior, "Embaixo"), (Lado::Direita, "Direita")]));
             Self::comportamento(ui, &mut d.comportamento);
             chave(ui, "Ocultar com app em tela cheia", "", &mut d.ocultar_tela_cheia);
@@ -1171,6 +1165,22 @@ impl Prefs {
             chave(ui, "Título das janelas nas miniaturas", "Nome da janela em cima de cada miniatura ao vivo", &mut d.titulos_previa);
             chave(ui, "Travar arrasto dos ícones", "", &mut d.travar_icones);
             chave(ui, "Clicar no app ativo minimiza", "", &mut d.clique_minimiza);
+        });
+        cartao(ui, "Animação ao abrir", |ui| {
+            ui.label(RichText::new(tr("Como o ícone reage quando o app abre")).size(11.5).color(FRACO));
+            ui.add_space(4.0);
+            segmentado(
+                ui,
+                &mut d.animacao_abrir,
+                &[
+                    (AnimacaoAbrir::Quicar, "Quicar"),
+                    (AnimacaoAbrir::Pulsar, "Pulsar"),
+                    (AnimacaoAbrir::Balancar, "Balançar"),
+                    (AnimacaoAbrir::Piscar, "Piscar"),
+                    (AnimacaoAbrir::Subir, "Subir"),
+                    (AnimacaoAbrir::Nenhuma, "Nenhuma"),
+                ],
+            );
         });
         if d.comportamento == Comportamento::AutoOcultar {
             cartao(ui, "Auto-ocultar", |ui| {
@@ -1214,6 +1224,10 @@ impl Prefs {
             .collect();
         let mut remover = None;
         let mut mover = None;
+        // Arrastando a ordem: a dock aparece (deslizando, se estiver oculta) para ver o resultado.
+        if self.lista_fixados.arrasto.is_some() {
+            previa_no_shell(true);
+        }
         let estado = &mut self.lista_fixados;
         cartao(ui, "", |ui| {
             if lista.is_empty() {
@@ -1348,10 +1362,6 @@ impl Prefs {
                     }
                 }
             }
-        });
-        let d = &mut self.cfg.dock;
-        cartao(ui, "Em todos os monitores", |ui| {
-            chave(ui, "Cada dock mostra só as janelas do próprio monitor", "", &mut d.apenas_janelas_do_monitor);
         });
     }
     fn monitores_visiveis(&self, modo: Monitores) -> Vec<String> {
@@ -1660,6 +1670,9 @@ impl Prefs {
         cartao(ui, "Arquivos", |ui| {
             ui.label(RichText::new(trf("Configuração: {}", &[&crate::config::caminho().display()])).size(12.0).color(FRACO));
             ui.label(RichText::new(trf("Log: {}", &[&crate::config::pasta().join("log.txt").display()])).size(12.0).color(FRACO));
+            if botao(ui, "Abrir pasta de configuração", false).clicked() {
+                win::abrir(&crate::config::pasta().to_string_lossy());
+            }
         });
     }
 
@@ -1888,7 +1901,8 @@ impl eframe::App for Prefs {
         }
         ui.scope_builder(UiBuilder::new().max_rect(painel), |ui| self.lateral(ui));
 
-        let conteudo = Rect::from_min_max(Pos2::new(lateral.right() + 8.0, total.top() + 8.0), total.max - Vec2::splat(8.0));
+        // Embaixo a mesma folga de cima (16): a barra de rolagem termina longe da borda.
+        let conteudo = Rect::from_min_max(Pos2::new(lateral.right() + 8.0, total.top() + 8.0), total.max - vec2(8.0, 16.0));
         ui.scope_builder(UiBuilder::new().max_rect(conteudo), |ui| {
             let titulo = PAGINAS.iter().find(|p| p.0 == self.pagina).map_or("", |p| p.1);
             ui.add_space(8.0);
@@ -1898,7 +1912,8 @@ impl eframe::App for Prefs {
             });
             ui.add_space(4.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded).show(ui, |ui| {
-                ui.set_width(ui.available_width() - 8.0);
+                // 16 px de folga: a barra de rolagem engrossa no hover sem encostar nos cartoes.
+                ui.set_width(ui.available_width() - 16.0);
                 match self.pagina {
                     Pagina::Geral => self.pagina_geral(ui),
                     Pagina::Aparencia => self.pagina_aparencia(ui),

@@ -19,6 +19,7 @@ pub enum Parte {
     App,
     Menu(usize),
     Rede,
+    Bluetooth,
     Monitor,
     Energia,
     Volume,
@@ -219,6 +220,8 @@ impl Barra {
                 "Energia" if cfg.item_energia => Parte::Energia,
                 "Volume" if cfg.item_volume => Parte::Volume,
                 "Mouse" if cfg.item_mouse_hider => Parte::Mouse,
+                // So com adaptador Bluetooth.
+                "Bluetooth" if cfg.item_bluetooth && d.bluetooth.is_some() => Parte::Bluetooth,
                 "Bandeja" if cfg.item_bandeja => Parte::Bandeja,
                 // Idioma so faz sentido com mais de um layout instalado.
                 "Teclado" if cfg.item_teclado && d.teclados > 1 => Parte::Teclado,
@@ -260,7 +263,15 @@ impl Barra {
             let ativo = aberto == Some(p);
             let sobre = self.hover.as_ref() == Some(p);
             if ativo || sobre {
-                gfx::gota(&mut self.sup.pix, *r, 8.0 * s, e, if ativo { 1.0 } else { 0.7 });
+                match p {
+                    // Z e menus do app: so um quadrado translucido simples, sem o vidro da gota.
+                    // No tema escuro, escurecer o vidro escuro nao aparece: la ele clareia de leve.
+                    Parte::Logo | Parte::App | Parte::Menu(_) => {
+                        let a = if ativo { 0.18 } else { 0.11 };
+                        gfx::encher(&mut self.sup.pix, *r, 6.0 * s, if e.escuro { gfx::branco(a) } else { gfx::preto(a) })
+                    }
+                    _ => gfx::gota(&mut self.sup.pix, *r, 8.0 * s, e, if ativo { 1.0 } else { 0.7 }),
+                }
             }
             let (cx, cy) = (r.left() + r.width() / 2.0, r.top() + r.height() / 2.0);
             // Entrando: comeca pequeno e passa um pouco do tamanho antes de acomodar.
@@ -284,7 +295,7 @@ impl Barra {
             let visual = visual_da_parte(p, d);
             let cor = match p {
                 Parte::Rede if !(d.rede.conectada && !d.rede.sem_internet) => e.texto2(),
-                Parte::Mouse if d.mouse_hider => e.destaque(1.0),
+                Parte::Bluetooth if d.bluetooth != Some(true) => e.texto2(),
                 _ => texto,
             };
             // Estado da animacao deste icone.
@@ -319,7 +330,7 @@ impl Barra {
             let passo = |x: &mut f32, alvo: f32, tempo: f32| {
                 *x = if !self.animado { alvo } else if alvo > *x { (*x + dt / tempo).min(alvo) } else { (*x - dt / tempo).max(alvo) };
             };
-            passo(&mut a.sobre, if sobre { 1.0 } else { 0.0 }, 0.14);
+            passo(&mut a.sobre, if sobre { 1.0 } else { 0.0 }, 0.08);
             passo(&mut a.aberto, if ativo { 1.0 } else { 0.0 }, 0.25);
             let pose = pose_da_parte(p, a, s, entrada);
             let antigo = a.antigo.filter(|_| desde(a.troca) < TROCA);
@@ -339,7 +350,7 @@ impl Barra {
             // Ondas (rede) e brilho (monitor) por baixo do icone.
             let fa = desde(a.abriu);
             match p {
-                Parte::Rede if fa < IMPULSO => {
+                Parte::Rede | Parte::Bluetooth if fa < IMPULSO => {
                     for k in 0..2 {
                         let f = ((fa - k as f32 * 0.18) / 0.6).clamp(0.0, 1.0);
                         if f > 0.0 && f < 1.0 {
@@ -392,6 +403,7 @@ fn visual_da_parte(p: &Parte, d: &Dados) -> Option<Visual> {
                 (false, false) => ("network-slash", false),
             }
         }
+        Parte::Bluetooth => (if d.bluetooth == Some(true) { "bluetooth" } else { "bluetooth-slash" }, false),
         Parte::Monitor => ("monitor", false),
         Parte::Energia => {
             let (tem, tomada, pct) = d.bateria;
@@ -447,13 +459,10 @@ fn pose_da_parte(p: &Parte, a: &AnimIcone, s: f32, entrada: f32) -> Pose {
                 pose.graus += 360.0 * crate::shell::mola((fa / 0.7).min(1.0));
             }
         }
-        // Bandeja: o triangulo gira e aponta para o outro lado com o menu aberto.
-        Parte::Bandeja => {
-            pose.graus = 180.0 * crate::shell::mola(aberto.min(1.0)).min(1.08);
-            pose.dy = -1.0 * s * sobre * (1.0 - aberto);
-        }
+        // Bandeja: seta para cima que gira para baixo com o mouse por cima ou o menu aberto.
+        Parte::Bandeja => pose.graus = 180.0 * (1.0 - crate::shell::mola(sobre.max(aberto).min(1.0)).min(1.08)),
         // Rede: sobe um pouco com o mouse (as ondas sao desenhadas por fora).
-        Parte::Rede => pose.dy = -1.5 * s * sobre,
+        Parte::Rede | Parte::Bluetooth => pose.dy = -1.5 * s * sobre,
         // Monitor: o "pulo" de quem acende (o brilho e desenhado por fora).
         Parte::Monitor => {
             if fa < IMPULSO {

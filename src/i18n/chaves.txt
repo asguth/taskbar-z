@@ -394,3 +394,25 @@
 392	Com o Taskbar Z
 393	O Taskbar Z cuida da barra de menus e da dock; o Arke cuida das pastas. Nas configurações do Arke dá para fazer as pastas abrirem nele no lugar do Explorador de Arquivos. O Arke não é feito pela equipe do Taskbar Z.
 394	Suas personalizações ficam em %AppData%\TaskbarZ, fora da pasta do programa: atualizações não as apagam. Antes de cada versão nova gravar a configuração, uma cópia da anterior é guardada em backups.
+395	Animação ao abrir
+396	Como o ícone reage quando o app abre
+397	Quicar
+398	Pulsar
+399	Balançar
+400	Piscar
+401	Subir
+402	Nenhuma
+403	Redes Wi-Fi
+404	Procurando redes…
+405	Nenhuma rede encontrada
+406	Conectada
+407	Protegida
+408	Aberta
+409	Outras Redes…
+410	Procurando dispositivos…
+411	Nenhum dispositivo encontrado
+412	Conectado
+413	Pareado
+414	Disponível
+415	Configurações de Bluetooth…
+416	Barra e Dock

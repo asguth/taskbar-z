@@ -31,12 +31,14 @@ windows-numerics = "0.2"
 # (audio, icones do shell, radios, midia).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Devices_Bluetooth",
     "Win32_Devices_Display",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",

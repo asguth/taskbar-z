@@ -212,15 +212,6 @@ pub fn letreiro(t: f32, sobra: f32, vel: f32) -> f32 {
     }
 }
 
-/// Icone (glifo do Segoe Fluent Icons) centrado em (cx, cy).
-pub fn icone(pix: &mut Pixmap, c: char, px: f32, cx: f32, cy: f32, cor: Color) {
-    let g = glifo(Fonte::Icone, c, px);
-    let m = &g.0;
-    let gx = (cx - m.width as f32 / 2.0).round() as i32;
-    let gy = (cy - m.height as f32 / 2.0).round() as i32;
-    misturar(pix, gx, gy, m.width, m.height, &g.1, cor);
-}
-
 pub fn texto_centrado(pix: &mut Pixmap, f: Fonte, px: f32, cx: f32, cy: f32, cor: Color, s: &str) {
     let w = medir(f, px, s);
     texto(pix, f, px, cx - w / 2.0, cy, cor, s);
@@ -301,19 +292,6 @@ pub fn anel(pix: &mut Pixmap, cx: f32, cy: f32, raio: f32, largura: f32, cor: Co
     if let Some(r) = ret(cx - raio, cy - raio, raio * 2.0, raio * 2.0) {
         contorno(pix, r, raio, largura, cor);
     }
-}
-
-pub fn caminho_cor(pix: &mut Pixmap, p: &Path, cor: Color) {
-    let mut paint = Paint { anti_alias: true, ..Paint::default() };
-    paint.set_color(cor);
-    pix.fill_path(p, &paint, FillRule::Winding, Transform::identity(), None);
-}
-
-pub fn traco(pix: &mut Pixmap, p: &Path, largura: f32, cor: Color) {
-    let mut paint = Paint { anti_alias: true, ..Paint::default() };
-    paint.set_color(cor);
-    let s = Stroke { width: largura, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
-    pix.stroke_path(p, &paint, &s, Transform::identity(), None);
 }
 
 /// Cola um pixmap (icone) escalado no retangulo.

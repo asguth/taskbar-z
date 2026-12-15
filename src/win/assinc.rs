@@ -28,6 +28,10 @@ pub struct Retrato {
     pub midia: Option<Midia>,
     /// (hmonitor, brilho 0..100) — None = monitor sem DDC/CI.
     pub brilho: Vec<(isize, Option<u32>)>,
+    pub redes: Vec<super::sem_fio::RedeWifi>,
+    pub buscando_redes: bool,
+    pub dispositivos: Vec<super::sem_fio::DispBt>,
+    pub buscando_bt: bool,
 }
 
 #[derive(Debug)]
@@ -40,6 +44,11 @@ pub enum Pedido {
     TocarPausar,
     Proxima,
     Anterior,
+    /// Lista as redes Wi-Fi (a do cache na hora e, depois, a de um scan novo).
+    BuscarRedes,
+    ConectarWifi(String),
+    /// Lista os pareados na hora e procura os proximos.
+    BuscarBluetooth,
 }
 
 static RETRATO: Mutex<Option<Retrato>> = Mutex::new(None);
@@ -61,7 +70,7 @@ pub fn pedir(p: Pedido) {
 }
 
 /// `acordar` e chamado (de outra thread) quando o retrato muda.
-pub fn iniciar(acordar: impl Fn() + Send + 'static) {
+pub fn iniciar(acordar: impl Fn() + Send + Sync + Clone + 'static) {
     let (tx, rx) = channel();
     if FILA.set(Mutex::new(tx)).is_err() {
         return;
@@ -69,7 +78,7 @@ pub fn iniciar(acordar: impl Fn() + Send + 'static) {
     std::thread::Builder::new().name("sistema-assinc".into()).spawn(move || laco(rx, acordar)).ok();
 }
 
-fn laco(rx: Receiver<Pedido>, acordar: impl Fn()) {
+fn laco(rx: Receiver<Pedido>, acordar: impl Fn() + Send + Clone + 'static) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -114,6 +123,14 @@ fn laco(rx: Receiver<Pedido>, acordar: impl Fn()) {
                     let _ = p; // pedidos de leitura atrasados: o proximo Atualizar cobre
                 }
             }
+            Pedido::BuscarRedes => buscar(acordar.clone(), |r| &mut r.buscando_redes, super::sem_fio::redes, |r, v| r.redes = v),
+            Pedido::BuscarBluetooth => buscar(acordar.clone(), |r| &mut r.buscando_bt, super::sem_fio::bluetooth, |r, v| r.dispositivos = v),
+            Pedido::ConectarWifi(perfil) => {
+                let ok = super::sem_fio::conectar(&perfil);
+                crate::config::log(&format!("wifi conectar {perfil:?}: {ok}"));
+                // Relista (a rede conectada sobe para o topo do menu).
+                buscar(acordar.clone(), |r| &mut r.buscando_redes, super::sem_fio::redes, |r, v| r.redes = v);
+            }
             Pedido::TocarPausar | Pedido::Proxima | Pedido::Anterior => {
                 controlar_midia(&pedido);
                 std::thread::sleep(Duration::from_millis(250));
@@ -122,6 +139,28 @@ fn laco(rx: Receiver<Pedido>, acordar: impl Fn()) {
         }
         acordar();
     }
+}
+
+/// Busca lenta (scan) numa thread propria, para nao travar volume e brilho: publica o resultado
+/// rapido (cache/pareados) na hora e o completo quando terminar. Uma busca de cada tipo por vez.
+fn buscar<T: Send + 'static>(acordar: impl Fn() + Send + 'static, flag: fn(&mut Retrato) -> &mut bool, obter: fn(bool) -> T, gravar: fn(&mut Retrato, T)) {
+    let mut ja = false;
+    alterar(|r| ja = std::mem::replace(flag(r), true));
+    if ja {
+        return;
+    }
+    std::thread::spawn(move || {
+        for completo in [false, true] {
+            let v = obter(completo);
+            alterar(|r| {
+                gravar(r, v);
+                if completo {
+                    *flag(r) = false;
+                }
+            });
+            acordar();
+        }
+    });
 }
 
 fn atualizar() {

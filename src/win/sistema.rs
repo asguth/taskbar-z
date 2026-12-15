@@ -495,10 +495,6 @@ pub fn mostrar_desktop() {
     teclas(&[VK_LWIN, b'D' as u16]);
 }
 
-pub fn midia(tecla: u16) {
-    teclas(&[tecla]);
-}
-
 /// Chave do instalador em "Aplicativos instalados" (HKCU).
 pub const DESINSTALAR: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TaskbarZ";
 

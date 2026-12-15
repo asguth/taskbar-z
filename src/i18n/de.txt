@@ -383,3 +383,25 @@
 392	Mit Taskbar Z
 393	Taskbar Z kümmert sich um Menüleiste und Dock, Arke um deine Ordner. In den Einstellungen von Arke kannst du Ordner darin statt im Datei-Explorer öffnen lassen. Arke wird nicht vom Taskbar Z-Team entwickelt.
 394	Deine Einstellungen liegen in %AppData%\TaskbarZ, außerhalb des Programmordners: Updates löschen sie nie. Bevor eine neue Version die Konfiguration schreibt, wird eine Kopie der alten in backups aufbewahrt.
+395	Startanimation
+396	Wie das Symbol beim Öffnen der App reagiert
+397	Hüpfen
+398	Pulsieren
+399	Wackeln
+400	Blinken
+401	Aufsteigen
+402	Keine
+403	WLAN-Netzwerke
+404	Suche nach Netzwerken…
+405	Keine Netzwerke gefunden
+406	Verbunden
+407	Gesichert
+408	Offen
+409	Andere Netzwerke…
+410	Suche nach Geräten…
+411	Keine Geräte gefunden
+412	Verbunden
+413	Gekoppelt
+414	Verfügbar
+415	Bluetooth-Einstellungen…
+416	Menüleiste & Dock

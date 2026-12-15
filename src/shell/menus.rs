@@ -24,6 +24,11 @@ impl App {
         let s = b.mon.escala;
         let mon = b.mon.clone();
         let ancora = (b.sup.x + r.left() as i32, b.sup.y + r.bottom() as i32 + (5.0 * s) as i32, false);
+        match p {
+            Parte::Rede => assinc::pedir(assinc::Pedido::BuscarRedes),
+            Parte::Bluetooth => assinc::pedir(assinc::Pedido::BuscarBluetooth),
+            _ => {}
+        }
         if p == Parte::Monitor || p == Parte::Central {
             let hmons: Vec<isize> = win::monitores().iter().map(|m| m.hmon).collect();
             assinc::pedir(assinc::Pedido::LerBrilho(hmons));
@@ -58,7 +63,8 @@ impl App {
             Parte::Logo => (self.menu_z(), 250.0),
             Parte::App => (self.menu_taskbar_z(), 250.0),
             Parte::Menu(n) => (self.menu_generico(*n), 250.0),
-            Parte::Rede => (self.menu_rede(), 260.0),
+            Parte::Rede => (self.menu_rede(), 280.0),
+            Parte::Bluetooth => (self.menu_bluetooth(), 280.0),
             Parte::Monitor => (self.menu_monitor(), 300.0),
             Parte::Energia => (self.menu_energia(), 280.0),
             Parte::Volume => (self.menu_som(), 300.0),
@@ -95,15 +101,13 @@ impl App {
 
     fn menu_taskbar_z(&self) -> Vec<Item> {
         let escondida = self.cfg.ocultar_barra_windows;
+        // Uma entrada por funcao: "Sobre" e "Preferencias" abriam a mesma janela, e mostrar/
+        // ocultar a barra do Windows vira uma marca so.
         vec![
-            Item::acao("Sobre o Taskbar Z", Cmd::Preferencias),
             Item::acao("Preferências…", Cmd::Preferencias),
             sep(),
-            Item::acao("Esvaziar Lixeira", Cmd::EsvaziarLixeira),
-            sep(),
-            Item::acao_se("Mostrar Barra do Windows", Cmd::BarraWindows(true), escondida),
-            Item::acao_se("Ocultar Barra do Windows", Cmd::BarraWindows(false), !escondida),
-            Item::acao("Mostrar Área de Trabalho", Cmd::MostrarDesktop),
+            Item::acao_se("Esvaziar Lixeira", Cmd::EsvaziarLixeira, sistema::lixeira_cheia()),
+            Item::marca("Ocultar Barra do Windows", Cmd::BarraWindows(escondida), escondida),
         ]
     }
 
@@ -163,9 +167,6 @@ impl App {
             }
             _ => vec![
                 Item::acao_se(crate::i18n::trf("Ajuda do {}", &[&self.dados.app_nome]), k(&[VK_F1]), tem),
-                Item::acao_se("Abrir Local do Arquivo", Cmd::MostrarNaPasta(self.alvo_exe.clone()), !self.alvo_exe.is_empty()),
-                sep(),
-                Item::acao("Sobre o Taskbar Z", Cmd::Preferencias),
             ],
         }
     }
@@ -190,9 +191,46 @@ impl App {
         let ret = assinc::retrato();
         if let Some(w) = ret.wifi {
             v.push(Item::Opcao { txt: "Wi-Fi".into(), sub: None, cmd: Cmd::Wifi, icone: "wifi-high", on: w });
+            if w {
+                v.push(sep());
+                v.push(Item::Titulo("Redes Wi-Fi".into()));
+                if ret.redes.is_empty() {
+                    v.push(Item::Info(if ret.buscando_redes { "Procurando redes…" } else { "Nenhuma rede encontrada" }.into()));
+                }
+                for n in ret.redes.iter().take(8) {
+                    // Sem perfil salvo a senha e pedida no painel de redes do proprio Windows.
+                    let cmd = if n.conectada { Cmd::Nada } else if n.perfil.is_empty() { Cmd::Abrir("ms-availablenetworks:".into()) } else { Cmd::ConectarWifi(n.perfil.clone()) };
+                    let sub = if n.conectada { "Conectada" } else if n.protegida { "Protegida" } else { "Aberta" };
+                    v.push(Item::Opcao { txt: n.ssid.clone(), sub: Some(format!("{} · {}%", crate::i18n::tr(sub), n.sinal)), cmd, icone: if n.protegida { "lock-simple" } else { "wifi-high" }, on: n.conectada });
+                }
+                v.push(Item::acao("Outras Redes…", Cmd::Abrir("ms-availablenetworks:".into())));
+            }
         }
         v.push(sep());
         v.push(Item::acao("Configurações de Rede…", Cmd::Abrir("ms-settings:network".into())));
+        v
+    }
+
+    fn menu_bluetooth(&self) -> Vec<Item> {
+        let ret = assinc::retrato();
+        let ligado = ret.bluetooth == Some(true);
+        let mut v = vec![Item::Opcao { txt: "Bluetooth".into(), sub: Some(if ligado { "Ligado" } else { "Desligado" }.into()), cmd: Cmd::Bluetooth, icone: if ligado { "bluetooth" } else { "bluetooth-slash" }, on: ligado }];
+        if ligado {
+            v.push(sep());
+            v.push(Item::Titulo("Dispositivos".into()));
+            if ret.dispositivos.is_empty() {
+                v.push(Item::Info(if ret.buscando_bt { "Procurando dispositivos…" } else { "Nenhum dispositivo encontrado" }.into()));
+            }
+            for d in ret.dispositivos.iter().take(10) {
+                let sub = if d.conectado { "Conectado" } else if d.pareado { "Pareado" } else { "Disponível" };
+                v.push(Item::Opcao { txt: d.nome.clone(), sub: Some(sub.into()), cmd: Cmd::Abrir("ms-settings:bluetooth".into()), icone: win::sem_fio::icone_bt(d.classe), on: d.conectado });
+            }
+            if ret.buscando_bt && !ret.dispositivos.is_empty() {
+                v.push(Item::Info("Procurando dispositivos…".into()));
+            }
+        }
+        v.push(sep());
+        v.push(Item::acao("Configurações de Bluetooth…", Cmd::Abrir("ms-settings:bluetooth".into())));
         v
     }
 
@@ -426,8 +464,7 @@ impl App {
         vec![
             Item::acao("Preferências…", Cmd::Preferencias),
             sep(),
-            Item::acao_se("Mostrar Barra do Windows", Cmd::BarraWindows(true), self.cfg.ocultar_barra_windows),
-            Item::acao_se("Ocultar Barra do Windows", Cmd::BarraWindows(false), !self.cfg.ocultar_barra_windows),
+            Item::marca("Ocultar Barra do Windows", Cmd::BarraWindows(self.cfg.ocultar_barra_windows), self.cfg.ocultar_barra_windows),
             Item::marca("Travar Arrasto dos Ícones", Cmd::TravarIcones, self.cfg.dock.travar_icones),
             sep(),
             Item::acao("Reiniciar o Taskbar Z", Cmd::ReiniciarShell),
@@ -460,13 +497,7 @@ impl App {
                 v.push(Item::acao("Executar Novamente", Cmd::Abrir(caminho.clone())));
                 v.push(Item::acao("Executar como Administrador", Cmd::AbrirAdmin(caminho.clone())));
                 v.push(sep());
-                v.push(Item::Sub {
-                    txt: "Opções".into(),
-                    icone: None,
-                    itens: vec![
-                        Item::acao("Abrir Local do Arquivo", Cmd::MostrarNaPasta(caminho.clone())),
-                    ],
-                });
+                v.push(Item::acao("Abrir Local do Arquivo", Cmd::MostrarNaPasta(caminho.clone())));
                 // Separador entra logo depois deste app (na lista de fixados).
                 let pos = fixado.map(|f| f + 1).unwrap_or(self.cfg.fixados.len());
                 v.push(Item::acao("Adicionar Separador Depois", Cmd::AdicionarSeparador(pos)));

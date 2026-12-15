@@ -383,3 +383,25 @@
 392	Avec Taskbar Z
 393	Taskbar Z s’occupe de la barre des menus et du dock ; Arke, de vos dossiers. Dans les réglages d’Arke, vous pouvez faire s’ouvrir les dossiers dans Arke au lieu de l’Explorateur de fichiers. Arke n’est pas fait par l’équipe de Taskbar Z.
 394	Vos réglages sont dans %AppData%\TaskbarZ, hors du dossier du programme : les mises à jour ne les effacent jamais. Avant qu’une nouvelle version écrive la configuration, une copie de la précédente est gardée dans backups.
+395	Animation à l'ouverture
+396	Comment l'icône réagit à l'ouverture de l'app
+397	Rebond
+398	Pulsation
+399	Secouer
+400	Clignoter
+401	Monter
+402	Aucune
+403	Réseaux Wi-Fi
+404	Recherche de réseaux…
+405	Aucun réseau trouvé
+406	Connecté
+407	Sécurisé
+408	Ouvert
+409	Autres réseaux…
+410	Recherche d'appareils…
+411	Aucun appareil trouvé
+412	Connecté
+413	Associé
+414	Disponible
+415	Paramètres Bluetooth…
+416	Barre et Dock

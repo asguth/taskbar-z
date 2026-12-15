@@ -41,6 +41,18 @@ pub enum Lado {
     Direita,
 }
 
+/// Como o icone da dock reage quando o app abre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AnimacaoAbrir {
+    /// Quica como no macOS.
+    Quicar,
+    Pulsar,
+    Balancar,
+    Piscar,
+    Subir,
+    Nenhuma,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EstiloBarra {
     /// Vidro de ponta a ponta, colado no topo.
@@ -106,6 +118,7 @@ pub struct BarraMenus {
     pub item_busca: bool,
     pub item_central: bool,
     pub item_mouse_hider: bool,
+    pub item_bluetooth: bool,
     pub relogio_24h: bool,
     pub relogio_segundos: bool,
     pub relogio_data: bool,
@@ -119,7 +132,7 @@ pub struct BarraMenus {
 }
 
 /// Icones de status da barra, na ordem padrao (esquerda para a direita).
-pub const STATUS: [&str; 8] = ["Rede", "Monitor", "Energia", "Volume", "Mouse", "Bandeja", "Teclado", "Central"];
+pub const STATUS: [&str; 9] = ["Rede", "Bluetooth", "Monitor", "Energia", "Volume", "Mouse", "Bandeja", "Teclado", "Central"];
 
 impl BarraMenus {
     /// O interruptor de cada icone de status pela chave.
@@ -130,6 +143,7 @@ impl BarraMenus {
             "Energia" => &mut self.item_energia,
             "Volume" => &mut self.item_volume,
             "Mouse" => &mut self.item_mouse_hider,
+            "Bluetooth" => &mut self.item_bluetooth,
             "Bandeja" => &mut self.item_bandeja,
             "Teclado" => &mut self.item_teclado,
             "Central" => &mut self.item_central,
@@ -160,6 +174,7 @@ impl Default for BarraMenus {
             item_busca: true,
             item_central: true,
             item_mouse_hider: false,
+            item_bluetooth: true,
             relogio_24h: true,
             relogio_segundos: false,
             relogio_data: false,
@@ -201,6 +216,7 @@ pub struct Dock {
     pub ocultar_tela_cheia: bool,
     pub atraso_mostrar_ms: u32,
     pub atraso_ocultar_ms: u32,
+    pub animacao_abrir: AnimacaoAbrir,
 }
 
 impl Default for Dock {
@@ -229,6 +245,7 @@ impl Default for Dock {
             ocultar_tela_cheia: true,
             atraso_mostrar_ms: 120,
             atraso_ocultar_ms: 450,
+            animacao_abrir: AnimacaoAbrir::Quicar,
         }
     }
 }

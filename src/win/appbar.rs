@@ -63,11 +63,6 @@ pub fn posicionar(hwnd: isize, lado: u32, mon: RECT, espessura: i32) -> RECT {
     d.rc
 }
 
-pub fn ativada(hwnd: isize) {
-    let mut d = dados(hwnd);
-    unsafe { SHAppBarMessage(ABM_ACTIVATE, &mut d) };
-}
-
 // ---------------------------------------------------------------- barra do Windows
 
 fn barras_windows() -> Vec<HWND> {

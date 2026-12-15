@@ -92,6 +92,26 @@ pub struct Dock {
     pub mola: (f32, f32),
 }
 
+/// Pose do icone durante a animacao de abrir: (desvio ao longo da dock, altura extra, escala,
+/// opacidade). `t` vai de 1 (acabou de abrir) a 0.
+fn animacao_abrir(a: config::AnimacaoAbrir, t: f32, base: f32) -> (f32, f32, f32, f32) {
+    use config::AnimacaoAbrir::*;
+    use std::f32::consts::PI;
+    if t <= 0.0 {
+        return (0.0, 0.0, 1.0, 1.0);
+    }
+    let f = 1.0 - t;
+    let onda = (f * PI * 3.0).sin().abs() * t;
+    match a {
+        Quicar => (0.0, onda * base * 0.45, 1.0, 1.0),
+        Pulsar => (0.0, 0.0, 1.0 + 0.22 * onda, 1.0),
+        Balancar => ((f * PI * 6.0).sin() * t * base * 0.14, 0.0, 1.0, 1.0),
+        Piscar => (0.0, 0.0, 1.0, 1.0 - 0.7 * onda),
+        Subir => (0.0, (f * PI).sin() * base * 0.35, 1.0 + 0.08 * (f * PI).sin(), 1.0),
+        Nenhuma => (0.0, 0.0, 1.0, 1.0),
+    }
+}
+
 fn lupa(d: f32, base: f32, fator: f32) -> f32 {
     let k = d / (base * 1.45);
     1.0 + (fator - 1.0) * (-k * k).exp()
@@ -279,10 +299,10 @@ impl Dock {
             if arrasto.as_ref().is_some_and(|a| a.idx == i) {
                 continue; // desenhado por ultimo, preso ao cursor
             }
-            let pulo = (it.pulo * std::f32::consts::PI * 3.0).sin().abs() * it.pulo * base * 0.45;
-            let v = painel_v.0 + pad + pulo;
-            if let Some(r) = self.r(iu, v, tam, tam) {
-                self.icone_item(it, r, icones, 1.0, e);
+            let (du, dv, k, opac) = animacao_abrir(cfg.animacao_abrir, it.pulo, base);
+            let (m, v) = (tam * (k - 1.0) / 2.0, painel_v.0 + pad + dv);
+            if let Some(r) = self.r(iu + du - m, v - m, tam * k, tam * k) {
+                self.icone_item(it, r, icones, opac, e);
             }
             // Pontinho de app aberto.
             if cfg.mostrar_indicadores && !it.janelas.is_empty() {
@@ -389,3 +409,20 @@ impl Dock {
     }
 }
 
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn animacoes_terminam_na_pose_normal() {
+        use config::AnimacaoAbrir::*;
+        for a in [Quicar, Pulsar, Balancar, Piscar, Subir, Nenhuma] {
+            let (du, dv, k, o) = animacao_abrir(a, 0.0, 48.0);
+            assert_eq!((du, dv, k, o), (0.0, 0.0, 1.0, 1.0), "{a:?}");
+            // No meio fica dentro de limites sensatos (nada some ou explode).
+            let (du, dv, k, o) = animacao_abrir(a, 0.5, 48.0);
+            assert!(du.abs() < 10.0 && (0.0..30.0).contains(&dv) && (0.9..1.3).contains(&k) && (0.25..=1.0).contains(&o), "{a:?}");
+        }
+    }
+}
