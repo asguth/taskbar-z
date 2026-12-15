@@ -77,9 +77,11 @@ impl App {
             sep(),
             Item::com_icone("Configurações do Sistema…", Cmd::Abrir("ms-settings:".into()), "gear-six"),
             Item::com_icone("Microsoft Store…", Cmd::Abrir("ms-windows-store:".into()), "storefront"),
-            sep(),
             Item::com_icone("Gerenciador de Tarefas…", Cmd::Abrir("taskmgr.exe".into()), "pulse"),
+            sep(),
+            // O que e do proprio Taskbar Z fica num grupo so dele.
             Item::com_icone("Preferências do Taskbar Z…", Cmd::Preferencias, "sliders"),
+            Item::com_icone("Reiniciar o Taskbar Z", Cmd::ReiniciarShell, "arrows-clockwise"),
             sep(),
             Item::com_icone("Suspender", Cmd::Dormir, "moon"),
             Item::com_icone("Reiniciar…", Cmd::Reiniciar, "arrow-clockwise"),

@@ -256,6 +256,16 @@ pub fn rodar() -> i32 {
         }
         return 0;
     }
+    // O Explorer acabou de ser reiniciado por nos (barra vazia ao sair) e rodou as entradas de
+    // inicializacao: o usuario tinha saido, entao nao abre de novo.
+    let marca = appbar::marca_reinicio_explorer();
+    if let Ok(m) = std::fs::metadata(&marca) {
+        let _ = std::fs::remove_file(&marca);
+        if !VEIO_DO_SERVICO.load(std::sync::atomic::Ordering::SeqCst) && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 30) {
+            log("aberto pelo Explorer reiniciado logo depois de sair: nao abre");
+            return 0;
+        }
+    }
     let _ = std::fs::remove_file(arquivo_saida_intencional());
 
     // Todo caminho de saida devolve a barra do Windows e o cursor.
@@ -389,8 +399,15 @@ fn encerrar() {
         }
         *a.borrow_mut() = None;
     });
-    appbar::restaurar_barra_windows();
+    let estava = appbar::restaurar_barra_windows();
     mouse_hider::cursor::restaurar();
+    // Se a barra voltar vazia, so da para recriar reiniciando o Explorer, e isso tem que ser
+    // depois de este processo (e o Shell_TrayWnd da bandeja) sumir: um ajudante espera.
+    if estava
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let _ = std::process::Command::new(exe).arg("--reparar-barra").arg(std::process::id().to_string()).spawn();
+    }
     log("shell encerrado");
 }
 
@@ -900,7 +917,7 @@ impl App {
         self.atualizar_dados(false);
         // Atualizacao automatica: 30 s depois de abrir e a cada 6 h (so na copia instalada).
         if self.cfg.atualizar_automaticamente && (self.tique == 60 || self.tique % (6 * 3600 * 2) == 0) && crate::atualizacao::instalado() {
-            crate::atualizacao::verificar_em_fundo(true);
+            crate::atualizacao::verificar_em_fundo(true, self.cfg.participar_rc);
         }
         if self.cfg.ocultar_barra_windows && self.tique % 4 == 0 {
             appbar::esconder_barra_windows();
@@ -942,7 +959,7 @@ impl App {
                     || d.mola.0.abs() > 0.01
                     || d.itens.iter().any(|it| (it.escala - 1.0).abs() > 0.001 || it.pulo > 0.0)
             })
-            || self.popup.as_ref().is_some_and(|p| p.anim < 1.0 || p.arrastando.is_some() || p.rolando || p.sub.as_ref().is_some_and(|s| s.rolando))
+            || self.popup.as_ref().is_some_and(|p| p.anim < 1.0 || p.arrastando.is_some() || p.rolando || p.animando() || p.sub.as_ref().is_some_and(|s| s.rolando))
             || self.previa.is_some()
             || self.previa_pend.is_some()
             || self.cal_pend.is_some()
@@ -1080,7 +1097,7 @@ impl App {
             let cheia = cfgb.ocultar_tela_cheia && self.tela_cheia.contains(&b.mon.hmon);
             let ocultar = !forca_barra
                 && (cheia || (cfgb.comportamento == Comportamento::AutoOcultar && !popup_meu && !(sobre && b.oculta < 0.5) && !na_borda));
-            atualizar_ocultacao(&mut b.quer_oculta, &mut b.mudanca, ocultar, agora, if forca_barra { 0 } else { 80 }, 600);
+            atualizar_ocultacao(&mut b.quer_oculta, &mut b.mudanca, ocultar, agora, if forca_barra { 0 } else { cfgb.atraso_mostrar_ms as u128 }, cfgb.atraso_ocultar_ms as u128);
             if !b.surgindo.is_empty() {
                 b.sujo = true;
             }
@@ -1134,10 +1151,13 @@ impl App {
         }
 
         // ---- popup
+        let itens_mexendo = self.popup.as_mut().is_some_and(|pp| pp.passo(dt));
         if let Some(pp) = &mut self.popup
             && pp.anim < 1.0
         {
             pp.anim = (pp.anim + if animar { dt / 0.35 } else { 1.0 }).min(1.0);
+            self.desenhar_popup();
+        } else if itens_mexendo {
             self.desenhar_popup();
         } else if self.popup.as_ref().is_some_and(|p| p.rolando || p.sub.as_ref().is_some_and(|s| s.rolando)) {
             self.desenhar_popup();
@@ -1703,6 +1723,7 @@ impl App {
                                     let ay = p.sup.y + r.top() as i32 - (6.0 * s) as i32;
                                     let mut sp = Popup::novo(itens, 250.0, s, Dono::Nenhum, (ax, ay, false), p.limites, true);
                                     sp.anim = 1.0;
+                                    sp.animado = p.animado;
                                     p.sub = Some(Box::new(sp));
                                     p.sub_de = h;
                                 }
@@ -1769,6 +1790,7 @@ impl App {
                 let c = win::cursor();
                 let mut sp = Popup::novo(itens, 232.0, s, Dono::Nenhum, (c.x + 4, c.y - 8, false), lim, true);
                 sp.anim = 1.0;
+                sp.animado = p.animado;
                 let p = self.popup.as_mut()?;
                 p.sub = Some(Box::new(sp));
                 p.sub_de = Some(i);
@@ -1854,6 +1876,7 @@ impl App {
         let mut p = Popup::novo(itens, largura, mon.escala, dono, ancora, limites, false);
         if !self.cfg.aparencia.animacoes {
             p.anim = 1.0;
+            p.animado = false;
         }
         self.popup = Some(p);
         self.aberto_em = Instant::now();

@@ -49,70 +49,107 @@ fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(saida.stdout)
 }
 
+/// Instalador de uma release do JSON da API do GitHub.
+fn release_de(j: &serde_json::Value) -> Option<Release> {
+    let tag = j["tag_name"].as_str()?;
+    let (instalador, tamanho) = j["assets"].as_array()?.iter().find_map(|x| {
+        let nome = x["name"].as_str()?.to_lowercase();
+        (nome.starts_with("taskbarz-setup") && nome.ends_with(".exe")).then(|| x["browser_download_url"].as_str().map(|u| (u.to_string(), x["size"].as_u64().unwrap_or(0))))?
+    })?;
+    Some(Release { versao: tag.trim_start_matches('v').to_string(), instalador, tamanho })
+}
+
 /// A release marcada como "latest" no GitHub.
 pub fn ultima() -> Result<Release, String> {
     let corpo = curl(&[&format!("https://api.github.com/repos/{REPO}/releases/latest")])?;
     let j: serde_json::Value = serde_json::from_slice(&corpo).map_err(|e| format!("resposta invalida: {e}"))?;
-    let tag = j["tag_name"].as_str().ok_or("release sem tag")?;
-    let (instalador, tamanho) = j["assets"]
-        .as_array()
-        .and_then(|a| {
-            a.iter().find_map(|x| {
-                let nome = x["name"].as_str()?.to_lowercase();
-                (nome.starts_with("taskbarz-setup") && nome.ends_with(".exe")).then(|| x["browser_download_url"].as_str().map(|u| (u.to_string(), x["size"].as_u64().unwrap_or(0))))?
-            })
-        })
-        .ok_or("release sem instalador")?;
-    Ok(Release { versao: tag.trim_start_matches('v').to_string(), instalador, tamanho })
+    j["tag_name"].as_str().ok_or("release sem tag")?;
+    release_de(&j).ok_or_else(|| "release sem instalador".into())
 }
 
-/// "1.2.3-beta.2" -> ([1,2,3], Some("beta.2")).
-fn partes(v: &str) -> (Vec<u64>, Option<String>) {
+/// A mais nova entre as releases publicadas, pre-releases (RC) incluidas.
+pub fn ultima_com_rc() -> Result<Release, String> {
+    let corpo = curl(&[&format!("https://api.github.com/repos/{REPO}/releases?per_page=30")])?;
+    let j: serde_json::Value = serde_json::from_slice(&corpo).map_err(|e| format!("resposta invalida: {e}"))?;
+    let lista = j.as_array().ok_or("resposta invalida")?;
+    lista
+        .iter()
+        .filter(|r| !r["draft"].as_bool().unwrap_or(false))
+        .filter_map(release_de)
+        .reduce(|a, b| if mais_nova(&b.versao, &a.versao) { b } else { a })
+        .ok_or_else(|| "nenhuma release com instalador".into())
+}
+
+/// "1.2.3-beta.rc.2" -> ([1,2,3], "beta", Some(2)). O pedaco "rc" (rc.2, rc2) marca uma versao
+/// de teste da que vem antes dele: 0.2.6-beta.rc.1 < 0.2.6-beta.rc.2 < 0.2.6-beta.
+fn partes(v: &str) -> (Vec<u64>, Vec<String>, Option<u64>) {
     let v = v.trim().trim_start_matches('v');
-    let (num, pre) = match v.split_once('-') {
-        Some((n, p)) => (n, Some(p.to_string())),
-        None => (v, None),
-    };
-    (num.split('.').map(|x| x.parse().unwrap_or(0)).collect(), pre)
+    let (num, pre) = v.split_once('-').unwrap_or((v, ""));
+    let numeros = num.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    let ids: Vec<String> = pre.split(['.', '-']).filter(|x| !x.is_empty()).map(|x| x.to_lowercase()).collect();
+    match ids.iter().position(|x| x.starts_with("rc")) {
+        Some(i) => {
+            let resto = ids[i].trim_start_matches("rc");
+            let n = if resto.is_empty() { ids.get(i + 1).and_then(|x| x.parse().ok()).unwrap_or(0) } else { resto.parse().unwrap_or(0) };
+            (numeros, ids[..i].to_vec(), Some(n))
+        }
+        None => (numeros, ids, None),
+    }
 }
 
-/// `a` e mais nova que `b`? Semver simplificado: numeros, e sem sufixo vence com sufixo.
+/// Sufixos sem RC: sem sufixo vence com sufixo; senao pedaco a pedaco, numeros como numeros
+/// ("beta.10" > "beta.9") e o mais comprido vence.
+fn comparar_sufixo(x: &[String], y: &[String]) -> std::cmp::Ordering {
+    use std::cmp::Ordering::*;
+    match (x.is_empty(), y.is_empty()) {
+        (true, true) => return Equal,
+        (true, false) => return Greater,
+        (false, true) => return Less,
+        _ => {}
+    }
+    for (p, q) in x.iter().zip(y) {
+        let o = match (p.parse::<u64>(), q.parse::<u64>()) {
+            (Ok(m), Ok(n)) => m.cmp(&n),
+            (Ok(_), Err(_)) => Less,
+            (Err(_), Ok(_)) => Greater,
+            _ => p.cmp(q),
+        };
+        if o != Equal {
+            return o;
+        }
+    }
+    x.len().cmp(&y.len())
+}
+
+/// `a` e mais nova que `b`?
 pub fn mais_nova(a: &str, b: &str) -> bool {
-    let (na, pa) = partes(a);
-    let (nb, pb) = partes(b);
+    let (na, sa, ra) = partes(a);
+    let (nb, sb, rb) = partes(b);
     for i in 0..na.len().max(nb.len()) {
         let (x, y) = (na.get(i).copied().unwrap_or(0), nb.get(i).copied().unwrap_or(0));
         if x != y {
             return x > y;
         }
     }
-    match (pa, pb) {
-        (None, Some(_)) => true,
-        (Some(_), None) | (None, None) => false,
-        (Some(x), Some(y)) => {
-            // Compara pedaco a pedaco: numeros como numeros ("beta.10" > "beta.9").
-            let (xs, ys): (Vec<&str>, Vec<&str>) = (x.split('.').collect(), y.split('.').collect());
-            for i in 0..xs.len().max(ys.len()) {
-                match (xs.get(i), ys.get(i)) {
-                    (Some(p), Some(q)) if p != q => {
-                        return match (p.parse::<u64>(), q.parse::<u64>()) {
-                            (Ok(m), Ok(n)) => m > n,
-                            _ => p > q,
-                        };
-                    }
-                    (Some(_), None) => return true,
-                    (None, Some(_)) => return false,
-                    _ => {}
-                }
-            }
-            false
-        }
+    match comparar_sufixo(&sa, &sb) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => match (ra, rb) {
+            (None, Some(_)) => true,
+            (Some(x), Some(y)) => x > y,
+            _ => false,
+        },
     }
 }
 
-/// A release mais nova que esta, se houver.
-pub fn verificar() -> Result<Option<Release>, String> {
-    let r = ultima()?;
+/// Esta versao e de teste (RC)?
+pub fn e_rc(v: &str) -> bool {
+    partes(v).2.is_some()
+}
+
+/// A release mais nova que esta, se houver. Com `rc`, as versoes de teste tambem contam.
+pub fn verificar(rc: bool) -> Result<Option<Release>, String> {
+    let r = if rc { ultima_com_rc()? } else { ultima()? };
     Ok(mais_nova(&r.versao, VERSAO).then_some(r))
 }
 
@@ -197,13 +234,13 @@ pub fn estado() -> Estado {
 }
 
 /// Verifica numa thread; com `instalar_se_houver`, ja baixa e instala.
-pub fn verificar_em_fundo(instalar_se_houver: bool) {
+pub fn verificar_em_fundo(instalar_se_houver: bool, rc: bool) {
     if OCUPADO.swap(true, Ordering::SeqCst) {
         return;
     }
     definir(Estado::Verificando);
     std::thread::spawn(move || {
-        let r = verificar();
+        let r = verificar(rc);
         match r {
             Ok(None) => definir(Estado::EmDia),
             Ok(Some(rel)) if instalar_se_houver => {
@@ -255,5 +292,15 @@ mod testes {
         assert!(!mais_nova("0.1.0-beta", "0.1.0-beta"));
         assert!(!mais_nova("0.0.9", "0.1.0-beta"));
         assert!(mais_nova("v1.0.0", "0.9.9"));
+        // Versoes de teste (RC) vem antes da versao que testam.
+        assert!(mais_nova("0.2.6-beta.rc.1", "0.2.5-beta"));
+        assert!(mais_nova("0.2.6-beta.rc.2", "0.2.6-beta.rc.1"));
+        assert!(mais_nova("0.2.6-beta.rc.10", "0.2.6-beta.rc.9"));
+        assert!(mais_nova("0.2.6-beta", "0.2.6-beta.rc.2"));
+        assert!(!mais_nova("0.2.6-beta.rc.2", "0.2.6-beta"));
+        assert!(mais_nova("0.2.7-beta.rc.1", "0.2.6-beta"));
+        assert!(mais_nova("1.0.0", "1.0.0-rc.3"));
+        assert!(mais_nova("0.2.6-beta-rc2", "0.2.6-beta.rc.1"));
+        assert!(super::e_rc("0.2.6-beta.rc.1") && !super::e_rc("0.2.6-beta"));
     }
 }

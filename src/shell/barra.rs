@@ -132,31 +132,22 @@ impl Barra {
         xr -= rw;
         self.partes.push((ret(xr, cy - item_h / 2.0, rw, item_h).unwrap(), Parte::Relogio));
         let iw = 32.0 * s; // 4 x 8
+        // Na ordem escolhida (esquerda -> direita); aqui monta da direita para a esquerda.
         let mut status = Vec::new();
-        if cfg.item_central {
-            status.push(Parte::Central);
-        }
-        // Idioma so faz sentido com mais de um layout instalado.
-        if cfg.item_teclado && d.teclados > 1 {
-            status.push(Parte::Teclado);
-        }
-        if cfg.item_bandeja {
-            status.push(Parte::Bandeja);
-        }
-        if cfg.item_mouse_hider {
-            status.push(Parte::Mouse);
-        }
-        if cfg.item_volume {
-            status.push(Parte::Volume);
-        }
-        if cfg.item_energia {
-            status.push(Parte::Energia);
-        }
-        if cfg.item_monitor {
-            status.push(Parte::Monitor);
-        }
-        if cfg.item_rede {
-            status.push(Parte::Rede);
+        for k in cfg.ordem_status.iter().rev() {
+            let p = match k.as_str() {
+                "Rede" if cfg.item_rede => Parte::Rede,
+                "Monitor" if cfg.item_monitor => Parte::Monitor,
+                "Energia" if cfg.item_energia => Parte::Energia,
+                "Volume" if cfg.item_volume => Parte::Volume,
+                "Mouse" if cfg.item_mouse_hider => Parte::Mouse,
+                "Bandeja" if cfg.item_bandeja => Parte::Bandeja,
+                // Idioma so faz sentido com mais de um layout instalado.
+                "Teclado" if cfg.item_teclado && d.teclados > 1 => Parte::Teclado,
+                "Central" if cfg.item_central => Parte::Central,
+                _ => continue,
+            };
+            status.push(p);
         }
         // Icone recem-ligado: abre espaco deslizando os vizinhos e cresce com a mola.
         let chaves: HashSet<String> = status.iter().map(Parte::chave).collect();

@@ -82,6 +82,15 @@ fn main() {
     } else if tem("--restaurar") {
         win::appbar::restaurar_barra_windows();
         mouse_hider::cursor::restaurar();
+        win::appbar::reparar_barra_vazia();
+        0
+    } else if let Some(i) = args.iter().position(|a| a == "--reparar-barra") {
+        // Chamado pelo shell ao sair: espera ele fechar e, se a barra do Windows voltou vazia,
+        // reinicia o Explorer.
+        if let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok()) {
+            esperar_sair(pid);
+        }
+        win::appbar::reparar_barra_vazia();
         0
     } else {
         if let Some(i) = args.iter().position(|a| a == "--reiniciar")

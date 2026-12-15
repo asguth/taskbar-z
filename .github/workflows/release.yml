@@ -7,6 +7,10 @@
 #        (sem a versao no nome: o link .../releases/latest/download/TaskbarZ-Setup.exe do README
 #        baixa sempre a ultima); o SHA-256 vai nas notas.
 #
+#   git tag -a v0.2.6-beta.rc.1 -m "..."  (versao de teste: tem "rc" no nome)
+#     -> mesma coisa, mas a release sai como PRE-RELEASE (nao Latest): so quem ligou "Participar
+#        das versoes de teste (RC)" recebe pela atualizacao automatica, e o README nao muda.
+#
 #   Actions -> Release -> Run workflow (manual)
 #     -> so compila e guarda o instalador como artefato da execucao. Nao publica nada.
 #
@@ -148,20 +152,23 @@ jobs:
           $notas | Out-File -Encoding utf8 notas.md
           # Acusado por algum antivirus: fica como rascunho para revisar (e reportar o falso positivo).
           $rascunho = ($acusam -and [int]$acusam -gt 0)
+          # Versao de teste (RC): pre-release, nunca a Latest.
+          $rc = $tag -match '[.-]rc'
+          $canal = if ($rc) { @("--prerelease", "--latest=false") } else { @("--latest") }
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag dist/TaskbarZ-Setup.exe --clobber
             if ($rascunho) { gh release edit $tag --notes-file notas.md --draft=true }
-            else { gh release edit $tag --notes-file notas.md --draft=false --latest }
+            else { gh release edit $tag --notes-file notas.md --draft=false @canal }
           } elseif ($rascunho) {
             gh release create $tag dist/TaskbarZ-Setup.exe --title "Taskbar Z $v" --notes-file notas.md --draft
           } else {
-            gh release create $tag dist/TaskbarZ-Setup.exe --title "Taskbar Z $v" --notes-file notas.md --latest
+            gh release create $tag dist/TaskbarZ-Setup.exe --title "Taskbar Z $v" --notes-file notas.md @canal
           }
           if ($rascunho) { Write-Warning "Release $tag ficou como RASCUNHO: $acusam antivirus acusaram no VirusTotal."; exit 1 }
 
       - name: Tabela VirusTotal no README
-        if: startsWith(github.ref, 'refs/tags/') && steps.vt.outputs.url != '' && steps.vt.outputs.acusam == '0'
+        if: startsWith(github.ref, 'refs/tags/') && steps.vt.outputs.url != '' && steps.vt.outputs.acusam == '0' && !contains(github.ref_name, 'rc')
         shell: pwsh
         run: |
           $v = "${{ steps.versao.outputs.versao }}"

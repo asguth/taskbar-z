@@ -110,6 +110,32 @@ pub struct BarraMenus {
     pub relogio_segundos: bool,
     pub relogio_data: bool,
     pub relogio_dia_semana: bool,
+    /// Auto-ocultar: quanto o mouse fica na borda antes de a barra descer, e quanto fica fora
+    /// antes de ela subir.
+    pub atraso_mostrar_ms: u32,
+    pub atraso_ocultar_ms: u32,
+    /// Ordem dos icones de status, da esquerda para a direita (chaves de `STATUS`).
+    pub ordem_status: Vec<String>,
+}
+
+/// Icones de status da barra, na ordem padrao (esquerda para a direita).
+pub const STATUS: [&str; 8] = ["Rede", "Monitor", "Energia", "Volume", "Mouse", "Bandeja", "Teclado", "Central"];
+
+impl BarraMenus {
+    /// O interruptor de cada icone de status pela chave.
+    pub fn item_status(&mut self, chave: &str) -> Option<&mut bool> {
+        Some(match chave {
+            "Rede" => &mut self.item_rede,
+            "Monitor" => &mut self.item_monitor,
+            "Energia" => &mut self.item_energia,
+            "Volume" => &mut self.item_volume,
+            "Mouse" => &mut self.item_mouse_hider,
+            "Bandeja" => &mut self.item_bandeja,
+            "Teclado" => &mut self.item_teclado,
+            "Central" => &mut self.item_central,
+            _ => return None,
+        })
+    }
 }
 
 impl Default for BarraMenus {
@@ -138,6 +164,9 @@ impl Default for BarraMenus {
             relogio_segundos: false,
             relogio_data: false,
             relogio_dia_semana: false,
+            atraso_mostrar_ms: 80,
+            atraso_ocultar_ms: 600,
+            ordem_status: STATUS.iter().map(|s| s.to_string()).collect(),
         }
     }
 }
@@ -253,6 +282,8 @@ pub struct Config {
     /// O que estava fixado na barra do Windows na ultima sincronizacao (None = ainda nao
     /// sincronizou: na primeira vez, tudo o que ja estava la entra na dock).
     pub fixados_windows: Option<Vec<String>>,
+    /// Recebe tambem as versoes de teste (RC, pre-release no GitHub) antes de sairem.
+    pub participar_rc: bool,
 }
 
 impl Default for Config {
@@ -271,6 +302,7 @@ impl Default for Config {
             idioma: crate::i18n::Idioma::Sistema,
             seguir_fixados_windows: true,
             fixados_windows: None,
+            participar_rc: false,
         }
     }
 }
@@ -334,6 +366,23 @@ impl Config {
         self.dock.raio = self.dock.raio.min(64);
         self.mouse_hider.segundos = self.mouse_hider.segundos.clamp(1, 3600);
         self.aparencia.transparencia = self.aparencia.transparencia.clamp(0.0, 1.0);
+        self.barra.atraso_mostrar_ms = self.barra.atraso_mostrar_ms.min(3000);
+        self.barra.atraso_ocultar_ms = self.barra.atraso_ocultar_ms.min(5000);
+        self.dock.atraso_mostrar_ms = self.dock.atraso_mostrar_ms.min(3000);
+        self.dock.atraso_ocultar_ms = self.dock.atraso_ocultar_ms.min(5000);
+        // Ordem dos icones: sem repetidos nem desconhecidos, e o que faltar entra no fim.
+        let mut ordem: Vec<String> = Vec::new();
+        for k in &self.barra.ordem_status {
+            if STATUS.contains(&k.as_str()) && !ordem.contains(k) {
+                ordem.push(k.clone());
+            }
+        }
+        for k in STATUS {
+            if !ordem.iter().any(|o| o == k) {
+                ordem.push(k.to_string());
+            }
+        }
+        self.barra.ordem_status = ordem;
         self
     }
 

@@ -239,6 +239,14 @@ const TABELA: &[(&str, &str, &str)] = &[
     ("Clicar no app ativo minimiza", "Clicking the active app minimizes it", "Hacer clic en la app activa la minimiza"),
     ("Atraso para mostrar", "Show delay", "Retraso para mostrar"),
     ("Atraso para ocultar", "Hide delay", "Retraso para ocultar"),
+    ("Tempo com o mouse na borda de cima até a barra descer", "Mouse on the top edge until the bar slides down", "Ratón en el borde superior hasta que baja la barra"),
+    ("Tempo com o mouse fora até a barra subir", "Mouse away until the bar slides up", "Tiempo con el ratón fuera hasta que la barra sube"),
+    ("Tempo com o mouse na borda até a dock aparecer", "Mouse on the edge until the dock shows", "Tiempo con el ratón en el borde hasta que aparece el dock"),
+    ("Tempo com o mouse fora até a dock sumir", "Mouse away until the dock hides", "Tiempo con el ratón fuera hasta que el dock se oculta"),
+    ("Arraste pela alça para mudar a ordem na barra (de cima para baixo = da esquerda para a direita).", "Drag by the handle to reorder them in the bar (top to bottom = left to right).", "Arrastra por el asa para cambiar el orden en la barra (de arriba abajo = de izquierda a derecha)."),
+    ("Participar das versões de teste (RC)", "Join test releases (RC)", "Participar en las versiones de prueba (RC)"),
+    ("Recebe as versões candidatas antes de todo mundo. Podem ter bugs; desligar volta para a próxima versão estável", "Get release candidates before everyone else. They may have bugs; turning this off moves you to the next stable release", "Recibe las versiones candidatas antes que nadie. Pueden tener errores; al desactivarlo vuelves a la próxima versión estable"),
+    ("versão de teste", "test release", "versión de prueba"),
     // ---- fixados e monitores
     (
         "Arraste arquivos do Explorer direto para a dock para fixar. Separadores: clique direito na própria dock. Aqui você reordena e remove.",

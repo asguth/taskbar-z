@@ -74,6 +74,10 @@ struct Prefs {
     cfg_mod: Option<std::time::SystemTime>,
     /// Passo do tutorial aberto (None = fechado).
     tutorial: Option<usize>,
+    /// Icone de status sendo arrastado: (indice em ordem_status, distancia do ponteiro ao topo da linha).
+    arrasto_status: Option<(usize, f32)>,
+    /// Posicao y desenhada de cada linha da lista de status (anda suave ate a vaga).
+    pos_status: HashMap<String, f32>,
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -158,6 +162,8 @@ pub fn rodar() -> i32 {
                 quadros: 0,
                 cfg_mod: crate::config::modificado(),
                 tutorial: if cfg_tutorial { None } else { Some(0) },
+                arrasto_status: None,
+                pos_status: HashMap::new(),
             }))
         }),
     );
@@ -358,33 +364,6 @@ fn chave(ui: &mut egui::Ui, rotulo: &str, dica: &str, v: &mut bool) {
     linha(ui, rotulo, dica, |ui| interruptor(ui, v));
 }
 
-/// Quadradinho colorido com o glifo branco (o mesmo da barra lateral), 24 x 24 raio 8.
-fn ladrilho(ui: &mut egui::Ui, glifo: Option<egui::TextureId>, cor: [u8; 3]) {
-    let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
-    ui.painter().rect_filled(r, CornerRadius::same(8), rgb(cor));
-    if let Some(id) = glifo {
-        ui.painter().image(id, Rect::from_center_size(r.center(), vec2(14.0, 14.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-    }
-}
-
-/// Linha de interruptor com o icone na frente do titulo.
-fn chave_icone(ui: &mut egui::Ui, glifo: Option<egui::TextureId>, cor: [u8; 3], rotulo: &str, dica: &str, v: &mut bool) {
-    ui.horizontal(|ui| {
-        ui.set_min_height(32.0);
-        ladrilho(ui, glifo, cor);
-        ui.add_space(2.0);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(if dica.is_empty() { 6.0 } else { 0.0 });
-            ui.label(RichText::new(tr(rotulo)).color(TEXTO));
-            if !dica.is_empty() {
-                ui.label(RichText::new(tr(dica)).size(11.0).color(FRACO));
-            }
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| interruptor(ui, v));
-    });
-}
-
 /// Capsula de status: bolinha colorida + texto (ex. "Rodando").
 fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32) {
     let fonte = FontId::proportional(11.5);
@@ -487,6 +466,24 @@ fn deslizante_u(ui: &mut egui::Ui, rotulo: &str, v: &mut u32, faixa: std::ops::R
         }
     });
 }
+/// Atraso em ms, mostrado em ms abaixo de 1 s e em segundos dali para cima (passos de 10 ms).
+fn deslizante_ms(ui: &mut egui::Ui, rotulo: &str, dica: &str, v: &mut u32, max: u32) {
+    linha(ui, rotulo, dica, |ui| {
+        let mut f = *v as f32;
+        let txt = if *v >= 1000 { format!("{:.2} s", *v as f32 / 1000.0).replace(".00 s", " s") } else { format!("{} ms", *v) };
+        if slider(ui, &mut f, 0.0..=max as f32, txt).changed() {
+            *v = ((f / 10.0).round() * 10.0) as u32;
+        }
+    });
+}
+
+/// Seis pontinhos (alca de arrastar).
+fn alca(p: &egui::Painter, c: Pos2, cor: Color32) {
+    for (dx, dy) in [(-2.5, -5.0), (2.5, -5.0), (-2.5, 0.0), (2.5, 0.0), (-2.5, 5.0), (2.5, 5.0)] {
+        p.circle_filled(c + vec2(dx, dy), 1.4, cor);
+    }
+}
+
 fn botao(ui: &mut egui::Ui, txt: &str, primario: bool) -> egui::Response {
     let b = egui::Button::new(RichText::new(tr(txt)).color(Color32::WHITE)).corner_radius(CornerRadius::same(12)).min_size(vec2(0.0, 24.0));
     let b = if primario { b.fill(Color32::from_rgb(0x0A, 0x84, 0xFF)) } else { b.fill(Color32::from_rgba_unmultiplied(255, 255, 255, 26)) };
@@ -861,16 +858,21 @@ impl Prefs {
             chave(ui, "Mostrar menus do app em foco", "Arquivo, Editar, Visualizar, Janela, Ajuda", &mut b.mostrar_menus_app);
             chave(ui, "Usar o menu nativo quando existir", "Apps Win32 clássicos (Bloco de Notas antigo, MMC…) mostram os menus reais", &mut b.menus_nativos);
         });
+        if b.comportamento == Comportamento::AutoOcultar {
+            cartao(ui, "Auto-ocultar", |ui| {
+                deslizante_ms(ui, "Atraso para mostrar", "Tempo com o mouse na borda de cima até a barra descer", &mut b.atraso_mostrar_ms, 2000);
+                deslizante_ms(ui, "Atraso para ocultar", "Tempo com o mouse fora até a barra subir", &mut b.atraso_ocultar_ms, 5000);
+            });
+        }
+        let mut lista = std::mem::take(&mut self.arrasto_status);
+        let mut pos = std::mem::take(&mut self.pos_status);
         cartao(ui, "Ícones de status", |ui| {
-            chave_icone(ui, g("network"), [0x0A, 0x84, 0xFF], "Rede", "", &mut b.item_rede);
-            chave_icone(ui, g("monitor"), [0x7D, 0x4C, 0xFF], "Monitores e brilho", "", &mut b.item_monitor);
-            chave_icone(ui, g("battery-high"), [0x34, 0xC7, 0x59], "Energia", "", &mut b.item_energia);
-            chave_icone(ui, g("speaker-high"), [0xFF, 0x37, 0x5F], "Som", "Role a roda do mouse sobre o ícone para mudar o volume", &mut b.item_volume);
-            chave_icone(ui, g("triangulo-baixo"), [0x8E, 0x8E, 0x93], "Área de notificação (bandeja)", "", &mut b.item_bandeja);
-            chave_icone(ui, g("keyboard"), [0x5E, 0x5C, 0xE6], "Idioma do teclado", "", &mut b.item_teclado);
-            chave_icone(ui, g("cursor"), [0x0E, 0x7C, 0x70], "Mouse Hider", "", &mut b.item_mouse_hider);
-            chave_icone(ui, g("sliders-horizontal"), [0xFF, 0x9F, 0x0A], "Central de Controle", "", &mut b.item_central);
+            ui.label(RichText::new(tr("Arraste pela alça para mudar a ordem na barra (de cima para baixo = da esquerda para a direita).")).size(11.5).color(FRACO));
+            ui.add_space(2.0);
+            Self::lista_status(ui, b, &g, &mut lista, &mut pos);
         });
+        self.arrasto_status = lista;
+        self.pos_status = pos;
         cartao(ui, "Relógio", |ui| {
             chave(ui, "24 horas", "", &mut b.relogio_24h);
             chave(ui, "Mostrar segundos", "", &mut b.relogio_segundos);
@@ -880,6 +882,126 @@ impl Prefs {
         // Mexeu em algo da barra: ela aparece (mesmo em auto-ocultar) para ver o resultado.
         if self.cfg.barra != antes {
             previa_no_shell(false);
+        }
+    }
+
+    /// Icones de status numa lista que se reordena arrastando: a linha pega segue o mouse por
+    /// cima das outras, e as outras deslizam para abrir a vaga.
+    fn lista_status(
+        ui: &mut egui::Ui,
+        b: &mut crate::config::BarraMenus,
+        g: &dyn Fn(&str) -> Option<egui::TextureId>,
+        arrasto: &mut Option<(usize, f32)>,
+        pos: &mut HashMap<String, f32>,
+    ) {
+        const ALT: f32 = 40.0;
+        let info = |k: &str| -> (&'static str, [u8; 3], &'static str, &'static str) {
+            match k {
+                "Rede" => ("network", [0x0A, 0x84, 0xFF], "Rede", ""),
+                "Monitor" => ("monitor", [0x7D, 0x4C, 0xFF], "Monitores e brilho", ""),
+                "Energia" => ("battery-high", [0x34, 0xC7, 0x59], "Energia", ""),
+                "Volume" => ("speaker-high", [0xFF, 0x37, 0x5F], "Som", "Role a roda do mouse sobre o ícone para mudar o volume"),
+                "Bandeja" => ("triangulo-baixo", [0x8E, 0x8E, 0x93], "Área de notificação (bandeja)", ""),
+                "Teclado" => ("keyboard", [0x5E, 0x5C, 0xE6], "Idioma do teclado", ""),
+                "Mouse" => ("cursor", [0x0E, 0x7C, 0x70], "Mouse Hider", ""),
+                _ => ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Central de Controle", ""),
+            }
+        };
+        let ordem = b.ordem_status.clone();
+        let n = ordem.len();
+        if n == 0 {
+            return;
+        }
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ALT * n as f32), Sense::hover());
+        let ponteiro = ui.ctx().pointer_interact_pos();
+        // Soltou fora de qualquer linha (ou a janela perdeu o mouse): encerra o arrasto.
+        let solto = !ui.input(|i| i.pointer.any_down());
+        let y_pego = |a: &Option<(usize, f32)>| a.zip(ponteiro).map(|((_, off), p)| (p.y - off).clamp(area.top(), area.bottom() - ALT));
+        let vaga = |a: &Option<(usize, f32)>| y_pego(a).map(|y| (((y - area.top()) / ALT).round() as usize).min(n - 1));
+        let mut visual: Vec<usize> = (0..n).collect();
+        if let (Some((d, _)), Some(v)) = (*arrasto, vaga(arrasto)) {
+            visual.retain(|&i| i != d);
+            visual.insert(v, d);
+        }
+        let dt = ui.input(|i| i.stable_dt).min(0.05);
+        let k = 1.0 - (-dt * 18.0).exp();
+        let mut mexendo = false;
+        let mut comecar = None;
+        // A linha pega e desenhada por ultimo (fica por cima).
+        let pego = arrasto.map(|(d, _)| d);
+        let seq: Vec<usize> = (0..n).filter(|&i| Some(i) != pego).chain(pego).collect();
+        for i in seq {
+            let chave = &ordem[i];
+            let slot = visual.iter().position(|&x| x == i).unwrap_or(i);
+            let alvo = area.top() + slot as f32 * ALT;
+            let y = if Some(i) == pego {
+                y_pego(arrasto).unwrap_or(alvo)
+            } else {
+                let atual = pos.get(chave).copied().unwrap_or(alvo);
+                let novo = if (alvo - atual).abs() < 0.5 { alvo } else { atual + (alvo - atual) * k };
+                mexendo |= novo != alvo;
+                novo
+            };
+            pos.insert(chave.clone(), y);
+            let linha_r = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), ALT));
+            let int_r = Rect::from_min_size(pos2(linha_r.right() - 40.0, linha_r.center().y - 12.0), vec2(40.0, 24.0));
+            let pega_r = Rect::from_min_max(linha_r.min, pos2(int_r.left() - 8.0, linha_r.bottom()));
+            let id = ui.scope_id().with(("status", chave));
+            let resp = ui.interact(pega_r, id, Sense::drag());
+            let resp = if pego.is_some() { resp.on_hover_cursor(egui::CursorIcon::Grabbing) } else { resp.on_hover_cursor(egui::CursorIcon::Grab) };
+            if resp.drag_started()
+                && let Some(p) = resp.interact_pointer_pos()
+            {
+                comecar = Some((i, p.y - y));
+            }
+            let p = ui.painter();
+            let erguida = ui.ctx().animate_bool_with_time(id.with("ergue"), Some(i) == pego, 0.15);
+            if erguida > 0.01 {
+                // Linha erguida: sombra macia e vidro claro, raio 12 (o do cartao, 16, menos 4).
+                let r = linha_r.shrink2(vec2(-8.0, 2.0));
+                for (d, a) in [(6.0, 10.0), (3.0, 18.0)] {
+                    p.rect_filled(r.translate(vec2(0.0, d * erguida)).expand(d * 0.5), CornerRadius::same(14), Color32::from_black_alpha((a * erguida) as u8));
+                }
+                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(70, 70, 80, (235.0 * erguida) as u8));
+                vidro_capsula(p, r, 12);
+            } else if resp.hovered() && pego.is_none() {
+                p.rect_filled(linha_r.shrink2(vec2(-8.0, 2.0)), CornerRadius::same(12), Color32::from_white_alpha(8));
+            }
+            let (glifo, cor, rotulo, dica) = info(chave);
+            let cy = linha_r.center().y;
+            alca(p, pos2(linha_r.left() + 4.0, cy), if resp.hovered() || erguida > 0.0 { TEXTO } else { Color32::from_gray(110) });
+            let lad = Rect::from_center_size(pos2(linha_r.left() + 28.0, cy), vec2(24.0, 24.0));
+            p.rect_filled(lad, CornerRadius::same(8), rgb(cor));
+            if let Some(t) = g(glifo) {
+                p.image(t, Rect::from_center_size(lad.center(), vec2(14.0, 14.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            let tx = lad.right() + 10.0;
+            if dica.is_empty() {
+                p.text(pos2(tx, cy), egui::Align2::LEFT_CENTER, tr(rotulo), FontId::proportional(13.0), TEXTO);
+            } else {
+                p.text(pos2(tx, cy - 7.0), egui::Align2::LEFT_CENTER, tr(rotulo), FontId::proportional(13.0), TEXTO);
+                p.text(pos2(tx, cy + 8.0), egui::Align2::LEFT_CENTER, tr(dica), FontId::proportional(11.0), FRACO);
+            }
+            if let Some(v) = b.item_status(chave) {
+                let mut filho = ui.new_child(UiBuilder::new().id_salt(("int", chave)).max_rect(int_r));
+                interruptor(&mut filho, v);
+            }
+        }
+        if let Some(c) = comecar {
+            *arrasto = Some(c);
+        }
+        if arrasto.is_some() {
+            ui.ctx().request_repaint();
+            if solto {
+                if let (Some((d, _)), Some(v)) = (*arrasto, vaga(arrasto)) {
+                    let k = b.ordem_status.remove(d);
+                    b.ordem_status.insert(v, k);
+                }
+                *arrasto = None;
+            }
+        }
+        if mexendo {
+            ui.ctx().request_repaint();
         }
     }
 
@@ -920,10 +1042,12 @@ impl Prefs {
             chave(ui, "Travar arrasto dos ícones", "", &mut d.travar_icones);
             chave(ui, "Clicar no app ativo minimiza", "", &mut d.clique_minimiza);
         });
-        cartao(ui, "Auto-ocultar", |ui| {
-            deslizante_u(ui, "Atraso para mostrar", &mut d.atraso_mostrar_ms, 0..=1500, " ms");
-            deslizante_u(ui, "Atraso para ocultar", &mut d.atraso_ocultar_ms, 0..=3000, " ms");
-        });
+        if d.comportamento == Comportamento::AutoOcultar {
+            cartao(ui, "Auto-ocultar", |ui| {
+                deslizante_ms(ui, "Atraso para mostrar", "Tempo com o mouse na borda até a dock aparecer", &mut d.atraso_mostrar_ms, 2000);
+                deslizante_ms(ui, "Atraso para ocultar", "Tempo com o mouse fora até a dock sumir", &mut d.atraso_ocultar_ms, 5000);
+            });
+        }
     }
 
     fn pagina_fixados(&mut self, ui: &mut egui::Ui) {
@@ -1184,9 +1308,15 @@ impl Prefs {
         });
         cartao(ui, "Atualizações", |ui| {
             chave(ui, "Atualizar automaticamente", "Procura versões novas no GitHub e instala sozinho", &mut self.cfg.atualizar_automaticamente);
+            let rc_antes = self.cfg.participar_rc;
+            chave(ui, "Participar das versões de teste (RC)", "Recebe as versões candidatas antes de todo mundo. Podem ter bugs; desligar volta para a próxima versão estável", &mut self.cfg.participar_rc);
+            if self.cfg.participar_rc && !rc_antes {
+                atualizacao::verificar_em_fundo(false, true);
+            }
             let estado = atualizacao::estado();
             let ocupado = matches!(estado, atualizacao::Estado::Verificando | atualizacao::Estado::Baixando { .. } | atualizacao::Estado::Instalando(_) | atualizacao::Estado::Instalado(_));
-            linha(ui, "Versão instalada", &format!("Taskbar Z {}", atualizacao::VERSAO), |ui| match &estado {
+            let rotulo_versao = if atualizacao::e_rc(atualizacao::VERSAO) { format!("Taskbar Z {} · {}", atualizacao::VERSAO, tr("versão de teste")) } else { format!("Taskbar Z {}", atualizacao::VERSAO) };
+            linha(ui, "Versão instalada", &rotulo_versao, |ui| match &estado {
                 atualizacao::Estado::Disponivel(rel) => {
                     if botao(ui, &trf("Instalar {}", &[&rel.versao]), true).clicked() {
                         atualizacao::instalar_em_fundo(rel.clone());
@@ -1195,7 +1325,7 @@ impl Prefs {
                 _ => {
                     ui.add_enabled_ui(!ocupado, |ui| {
                         if botao(ui, "Verificar atualizações", false).clicked() {
-                            atualizacao::verificar_em_fundo(false);
+                            atualizacao::verificar_em_fundo(false, self.cfg.participar_rc);
                         }
                     });
                 }

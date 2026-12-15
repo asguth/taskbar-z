@@ -204,8 +204,10 @@ pub fn barra_windows_apareceu(hwnd: HWND) {
     }
 }
 
-pub fn restaurar_barra_windows() {
+/// Devolve a barra do Windows. true = ela estava escondida pelo Taskbar Z.
+pub fn restaurar_barra_windows() -> bool {
     let principal = super::bandeja::barra_explorer();
+    let estava = sentinela().exists();
     if let Ok(texto) = std::fs::read_to_string(sentinela()) {
         let anterior: u32 = texto.trim().parse().unwrap_or(ABS_ALWAYSONTOP);
         if !principal.is_null() {
@@ -227,6 +229,84 @@ pub fn restaurar_barra_windows() {
         }
     }
     let _ = null_mut::<u8>();
+    estava
+}
+
+/// A barra do Windows 11 esta sem o conteudo XAML: escondida por horas, o Explorer pode
+/// descartar a parte XAML dela e, mostrada de novo, ela fica vazia (so a moldura). Sinal: sem
+/// a janela filha "...ContentBridge"/"...SiteBridge" e com a area de notificacao de largura 0
+/// (a barra classica do Windows 10/ExplorerPatcher tem a area de notificacao com largura).
+pub fn barra_vazia() -> bool {
+    let principal = super::bandeja::barra_explorer();
+    if principal.is_null() {
+        return false;
+    }
+    struct Achado {
+        xaml: bool,
+        bandeja: i32,
+    }
+    unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
+        let a = unsafe { &mut *(l as *mut Achado) };
+        let c = super::janelas::classe(h);
+        if c.contains("ContentBridge") || c.contains("SiteBridge") {
+            a.xaml = true;
+        } else if c == "TrayNotifyWnd" {
+            let mut r: RECT = unsafe { std::mem::zeroed() };
+            unsafe { GetWindowRect(h, &mut r) };
+            a.bandeja = r.right - r.left;
+        }
+        1
+    }
+    let mut a = Achado { xaml: false, bandeja: -1 };
+    unsafe { EnumChildWindows(principal, Some(cb), (&raw mut a) as LPARAM) };
+    !a.xaml && a.bandeja == 0
+}
+
+/// Arquivo que diz "o Explorer foi reiniciado pelo Taskbar Z agora": o Explorer novo roda as
+/// entradas de inicializacao do Windows e reabriria o Taskbar Z logo depois de o usuario sair.
+pub fn marca_reinicio_explorer() -> std::path::PathBuf {
+    pasta().join("explorer-reiniciado.flag")
+}
+
+/// Depois de devolver a barra: espera o Explorer redesenhar e, se ela ficou vazia, reinicia o
+/// Explorer (a unica coisa que recria a barra XAML). Chamar so sem o Taskbar Z rodando: o
+/// Shell_TrayWnd proprio da bandeja confundiria o Explorer novo.
+pub fn reparar_barra_vazia() {
+    for _ in 0..15 {
+        if !barra_vazia() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let principal = super::bandeja::barra_explorer();
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(principal, &mut pid) };
+    if pid == 0 {
+        return;
+    }
+    log("barra do Windows voltou vazia (Explorer descartou o XAML): reiniciando o Explorer");
+    let _ = std::fs::create_dir_all(pasta());
+    let _ = std::fs::write(marca_reinicio_explorer(), b"1");
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    unsafe {
+        let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !h.is_null() {
+            TerminateProcess(h, 1);
+            CloseHandle(h);
+        }
+    }
+    // O Windows reabre o shell sozinho (AutoRestartShell); se nao reabrir em 5 s, abre.
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let nova = super::bandeja::barra_explorer();
+        let mut p = 0u32;
+        unsafe { GetWindowThreadProcessId(nova, &mut p) };
+        if !nova.is_null() && p != pid {
+            return;
+        }
+    }
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let _ = std::process::Command::new(format!("{windir}\\explorer.exe")).spawn();
 }
 
 pub fn barra_windows_escondida() -> bool {

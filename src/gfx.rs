@@ -517,11 +517,6 @@ pub fn gota(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, forca: f32) {
     }
 }
 
-/// Item de menu em foco (mesma gota do CSS).
-pub fn selecao(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo) {
-    gota(pix, r, raio, e, 1.0);
-}
-
 /// Reduz um icone com media de area (nitido, sem serrilhado) para `lado` x `lado`.
 pub fn reduzir(src: &Pixmap, lado: u32) -> Option<Pixmap> {
     let (sw, sh) = (src.width() as usize, src.height() as usize);

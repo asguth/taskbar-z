@@ -98,7 +98,17 @@ pub struct Popup {
     /// Algum item com texto cortado: o texto rola (precisa de quadros seguidos).
     pub rolando: bool,
     aberto: std::time::Instant,
+    /// Brilho do destaque de cada area clicavel (0..1): acende e apaga em vez de piscar.
+    pub luz: Vec<f32>,
+    /// Itens entram em cascata e o destaque e suave (desligado em Aparencia > Animacoes).
+    pub animado: bool,
 }
+
+/// Entrada em cascata: cada item comeca `CASCATA` s depois do anterior e leva `ENTRADA` s.
+const CASCATA: f32 = 0.022;
+const ENTRADA: f32 = 0.26;
+/// Itens depois deste entram todos juntos (menus compridos nao demoram a aparecer).
+const CASCATA_MAX: usize = 14;
 
 const PAD: f32 = 8.0;
 const PAD_CARTAO: f32 = 8.0;
@@ -109,6 +119,8 @@ pub struct Ctx<'a> {
     pix: Option<&'a mut Pixmap>,
     hits: Vec<Hit>,
     hover: Option<usize>,
+    /// Brilho animado do destaque por area clicavel (vazio = sem animacao: usa `hover`).
+    luz: &'a [f32],
     e: &'a Estilo,
     s: f32,
     imagens: Imagens<'a>,
@@ -136,7 +148,46 @@ impl Popup {
             limites,
             rolando: false,
             aberto: std::time::Instant::now(),
+            luz: Vec::new(),
+            animado: true,
         }
+    }
+
+    /// Progresso (0..1) da entrada do item `i`.
+    fn entrada(&self, i: usize) -> f32 {
+        if !self.animado {
+            return 1.0;
+        }
+        let t = self.aberto.elapsed().as_secs_f32() - i.min(CASCATA_MAX) as f32 * CASCATA;
+        (t / ENTRADA).clamp(0.0, 1.0)
+    }
+
+    /// Avanca o brilho do destaque. Devolve true se algo mudou (precisa redesenhar).
+    pub fn passo(&mut self, dt: f32) -> bool {
+        self.luz.resize(self.hits.len(), 0.0);
+        let mut mudou = false;
+        for (i, l) in self.luz.iter_mut().enumerate() {
+            let alvo = if self.hover == Some(i) { 1.0 } else { 0.0 };
+            if *l == alvo {
+                continue;
+            }
+            // Acende rapido (~90 ms) e apaga devagar (~180 ms), como no macOS.
+            let v = if !self.animado { 1.0 } else if alvo > *l { dt / 0.09 } else { dt / 0.18 };
+            *l = if alvo > *l { (*l + v).min(alvo) } else { (*l - v).max(alvo) };
+            mudou = true;
+        }
+        let entrando = self.animado && self.aberto.elapsed().as_secs_f32() < ENTRADA + CASCATA * self.itens.len().min(CASCATA_MAX) as f32 + 0.05;
+        let sub = self.sub.as_mut().is_some_and(|s| s.passo(dt));
+        mudou || entrando || sub
+    }
+
+    /// Ainda tem animacao de item rodando (entrada ou destaque)?
+    pub fn animando(&self) -> bool {
+        let alvo = |i: usize| if self.hover == Some(i) { 1.0 } else { 0.0 };
+        (self.animado && self.aberto.elapsed().as_secs_f32() < ENTRADA + CASCATA * self.itens.len().min(CASCATA_MAX) as f32 + 0.05)
+            || self.luz.len() != self.hits.len()
+            || self.luz.iter().enumerate().any(|(i, l)| *l != alvo(i))
+            || self.sub.as_ref().is_some_and(|s| s.animando())
     }
 
     pub fn hwnds(&self) -> Vec<isize> {
@@ -157,7 +208,7 @@ impl Popup {
         let m = MARGEM * s;
         let w = (self.largura * s).round();
         let espaco = if self.e_menu() { 0.0 } else { GAP * s };
-        let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e, s, imagens, t: 0.0, rolando: false };
+        let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, luz: &[], e, s, imagens, t: 0.0, rolando: false };
         let mut h = PAD * s;
         for (i, it) in self.itens.iter().enumerate() {
             if i > 0 {
@@ -189,16 +240,41 @@ impl Popup {
         gfx::vidro(&mut self.sup.pix, corpo, raio, e);
 
         let t = self.aberto.elapsed().as_secs_f32();
-        let mut ctx = Ctx { pix: Some(&mut self.sup.pix), hits: Vec::new(), hover: self.hover, e, s, imagens, t, rolando: false };
+        let mut hits: Vec<Hit> = Vec::new();
+        let mut rolando = false;
         let mut yy = m + PAD * s;
         for (i, it) in self.itens.iter().enumerate() {
             if i > 0 {
                 yy += espaco;
             }
-            yy += passar(&mut ctx, it, m + PAD * s, yy, w - 2.0 * PAD * s);
+            let ent = self.entrada(i);
+            if ent >= 1.0 {
+                let mut ctx = Ctx { pix: Some(&mut self.sup.pix), hits: std::mem::take(&mut hits), hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
+                yy += passar(&mut ctx, it, m + PAD * s, yy, w - 2.0 * PAD * s);
+                hits = ctx.hits;
+                rolando |= ctx.rolando;
+                continue;
+            }
+            // Entrando: as areas clicaveis ja ficam no lugar certo; o desenho vai numa camada
+            // propria que aparece (opacidade) e desliza 6 px ate o lugar, com a mola.
+            let antes = hits.clone();
+            let mut seco = Ctx { pix: None, hits: std::mem::take(&mut hits), hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
+            let hh = passar(&mut seco, it, m + PAD * s, yy, w - 2.0 * PAD * s);
+            hits = seco.hits;
+            let folga = (8.0 * s).ceil();
+            if let Some(mut camada) = Pixmap::new(self.sup.pix.width(), (hh + 2.0 * folga).ceil().max(1.0) as u32) {
+                let mut c = Ctx { pix: Some(&mut camada), hits: antes, hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
+                passar(&mut c, it, m + PAD * s, folga, w - 2.0 * PAD * s);
+                rolando |= c.rolando;
+                let suave = crate::shell::suavizar(ent);
+                let desliza = (1.0 - crate::shell::mola(ent)) * 6.0 * s * if acima { 1.0 } else { -1.0 };
+                let paint = tiny_skia::PixmapPaint { opacity: suave, ..Default::default() };
+                self.sup.pix.draw_pixmap(0, (yy - folga + desliza).round() as i32, camada.as_ref(), &paint, tiny_skia::Transform::identity(), None);
+            }
+            yy += hh;
         }
-        self.hits = ctx.hits;
-        self.rolando = ctx.rolando;
+        self.hits = hits;
+        self.rolando = rolando;
         let r = raio as i32;
         self.sup.definir_desfoque(e.desfoque, &[(corpo.left() as i32, corpo.top() as i32, corpo.width() as i32, corpo.height() as i32, r)]);
         self.sup.apresentar();
@@ -218,6 +294,18 @@ fn hit(ctx: &mut Ctx, r: Rect, alvo: Alvo) -> bool {
     ctx.hover == Some(ctx.hits.len() - 1)
 }
 
+/// Como `hit`, mas devolve o brilho animado do destaque (0..1).
+fn hit_luz(ctx: &mut Ctx, r: Rect, alvo: Alvo) -> f32 {
+    let sobre = hit(ctx, r, alvo);
+    let i = ctx.hits.len() - 1;
+    match ctx.luz.get(i) {
+        // Acabou de entrar o mouse e o passo ainda nao rodou: comeca aceso um pouco.
+        Some(l) if sobre => l.max(0.15),
+        Some(l) => *l,
+        None => if sobre { 1.0 } else { 0.0 },
+    }
+}
+
 fn ic(p: &mut Pixmap, nome: Ic, lado: f32, cx: f32, cy: f32, cor: tiny_skia::Color) {
     icones::desenhar(p, nome, false, lado, cx, cy, cor);
 }
@@ -228,7 +316,7 @@ fn ic_cheio(p: &mut Pixmap, nome: Ic, lado: f32, cx: f32, cy: f32, cor: tiny_ski
 
 /// Altura natural de um item (sem desenhar).
 fn medir(ctx: &Ctx, it: &Item, w: f32) -> f32 {
-    let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, e: ctx.e, s: ctx.s, imagens: ctx.imagens, t: 0.0, rolando: false };
+    let mut seco = Ctx { pix: None, hits: Vec::new(), hover: None, luz: &[], e: ctx.e, s: ctx.s, imagens: ctx.imagens, t: 0.0, rolando: false };
     passar(&mut seco, it, 0.0, 0.0, w)
 }
 
@@ -267,13 +355,11 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
         Item::Acao { txt, cmd, icone, imagem, marca, ativo } => {
             let h = 24.0 * s;
             let r = ret(x, y, w, h).unwrap();
-            let sobre = *ativo && hit(ctx, r, Alvo::Cmd(cmd.clone()));
+            let luz = if *ativo { hit_luz(ctx, r, Alvo::Cmd(cmd.clone())) } else { 0.0 };
             let lado_img = (16.0 * s).round() as u32;
             let img = imagem.as_ref().and_then(|k| (ctx.imagens)(k, lado_img));
             if let Some(p) = ctx.pix.as_deref_mut() {
-                if sobre {
-                    gfx::selecao(p, r, 8.0 * s, e);
-                }
+                gfx::gota(p, r, 8.0 * s, e, luz);
                 let cor = if *ativo { e.texto() } else { e.texto2() };
                 let mut tx = x + 10.0 * s;
                 if let Some(m) = marca {
@@ -283,7 +369,9 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                     tx += 20.0 * s;
                 }
                 if let Some(i) = icone {
-                    ic(p, i, 16.0 * s, tx + 8.0 * s, y + h / 2.0, cor);
+                    // O icone do item em foco cresce um pouco e anda 1 px para a direita.
+                    let ef = crate::shell::suavizar(luz);
+                    ic(p, i, (16.0 + 2.0 * ef) * s, tx + (8.0 + ef) * s, y + h / 2.0, cor);
                     tx += 26.0 * s;
                 }
                 if imagem.is_some() {
@@ -309,18 +397,18 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
         Item::Sub { txt, itens, icone } => {
             let h = 24.0 * s;
             let r = ret(x, y, w, h).unwrap();
-            let sobre = hit(ctx, r, Alvo::Sub(itens.clone()));
+            let luz = hit_luz(ctx, r, Alvo::Sub(itens.clone()));
             if let Some(p) = ctx.pix.as_deref_mut() {
-                if sobre {
-                    gfx::selecao(p, r, 8.0 * s, e);
-                }
+                gfx::gota(p, r, 8.0 * s, e, luz);
+                let ef = crate::shell::suavizar(luz);
                 let mut tx = x + 10.0 * s;
                 if let Some(i) = icone {
-                    ic(p, i, 16.0 * s, tx + 8.0 * s, y + h / 2.0, e.texto());
+                    ic(p, i, (16.0 + 2.0 * ef) * s, tx + (8.0 + ef) * s, y + h / 2.0, e.texto());
                     tx += 26.0 * s;
                 }
                 gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, e.texto(), crate::i18n::tr(txt));
-                ic(p, "caret-right", 12.0 * s, x + w - 14.0 * s, y + h / 2.0, e.texto2());
+                // A seta anda 2 px para a direita, apontando o submenu.
+                ic(p, "caret-right", 12.0 * s, x + w - (14.0 - 2.0 * ef) * s, y + h / 2.0, e.texto2());
             }
             h
         }
@@ -369,11 +457,9 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
         Item::Opcao { txt, sub, cmd, icone, on } => {
             let h = 32.0 * s;
             let r = ret(x, y, w, h).unwrap();
-            let sobre = hit(ctx, r, Alvo::Cmd(cmd.clone()));
+            let luz = hit_luz(ctx, r, Alvo::Cmd(cmd.clone()));
             if let Some(p) = ctx.pix.as_deref_mut() {
-                if sobre {
-                    gfx::gota(p, r, 8.0 * s, e, 0.8);
-                }
+                gfx::gota(p, r, 8.0 * s, e, 0.8 * luz);
                 let d = 24.0 * s;
                 let cx = x + 4.0 * s + d / 2.0;
                 let cy = y + h / 2.0;
@@ -400,12 +486,10 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
         Item::Ladrilho { txt, cmd, icone, on } => {
             let h = (56.0 * s).max(alt_min);
             let r = ret(x, y, w, h).unwrap();
-            let sobre = hit(ctx, r, Alvo::Cmd(cmd.clone()));
+            let luz = hit_luz(ctx, r, Alvo::Cmd(cmd.clone()));
             if let Some(p) = ctx.pix.as_deref_mut() {
                 gfx::encher(p, r, 16.0 * s, if *on { e.destaque(0.9) } else { e.controle() });
-                if sobre {
-                    gfx::gota(p, r, 16.0 * s, e, 0.7);
-                }
+                gfx::gota(p, r, 16.0 * s, e, 0.7 * luz);
                 let cor = if *on { branco(1.0) } else { e.texto() };
                 let cy = y + h / 2.0;
                 if *on {
