@@ -250,6 +250,11 @@ pub fn rodar() -> i32 {
     // Instancia unica. O nome Global deixa o servico enxergar que o shell esta vivo nesta sessao.
     let nome = win::wide(format!("Global\\TaskbarZ.Shell.{}", sessao()));
     let mut mutex = unsafe { CreateMutexW(null(), 1, nome.as_ptr()) };
+    // Acesso negado = ja existe, criado por um shell com outros direitos (o do servico,
+    // elevado): e outro shell rodando, nao motivo para abrir um segundo com mutex Local.
+    if mutex.is_null() && unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
+        return 0;
+    }
     if mutex.is_null() {
         mutex = unsafe { CreateMutexW(null(), 1, win::wide("Local\\TaskbarZ.Shell").as_ptr()) };
     }
@@ -273,6 +278,14 @@ pub fn rodar() -> i32 {
         }
     }
     let _ = std::fs::remove_file(arquivo_saida_intencional());
+    // Diz ao servico qual exe reabrir nesta sessao: a copia instalada, mesmo que o servico
+    // tenha sido instalado de outra pasta (build de desenvolvimento, versao antiga).
+    if crate::atualizacao::instalado()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let _ = std::fs::create_dir_all(config::pasta_comum());
+        let _ = std::fs::write(config::pasta_comum().join(format!("shell-{}.txt", sessao())), exe.to_string_lossy().as_bytes());
+    }
 
     // Todo caminho de saida devolve a barra do Windows e o cursor.
     let anterior = std::panic::take_hook();

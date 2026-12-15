@@ -116,10 +116,19 @@ fn garantir_shell() -> bool {
     abrir_na_sessao(sessao)
 }
 
-fn abrir_na_sessao(sessao: u32) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+/// O exe que o shell instalado anotou para esta sessao; sem anotacao, o TaskbarZ.exe ao lado
+/// do servico. Roda com o token do usuario (nao como SYSTEM): nao da mais direito a ninguem.
+fn exe_do_shell(sessao: u32) -> Option<std::path::PathBuf> {
+    let anotado = std::fs::read_to_string(pasta_comum().join(format!("shell-{sessao}.txt"))).ok().map(|s| std::path::PathBuf::from(s.trim()));
+    if let Some(p) = anotado.filter(|p| p.is_file() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("TaskbarZ.exe"))) {
+        return Some(p);
+    }
     // Pelo nome fixo: o instalador renomeia o exe em uso (TaskbarZ.exe.old-*) ao atualizar.
-    let exe = exe.with_file_name("TaskbarZ.exe");
+    std::env::current_exe().ok().map(|e| e.with_file_name("TaskbarZ.exe"))
+}
+
+fn abrir_na_sessao(sessao: u32) -> bool {
+    let Some(exe) = exe_do_shell(sessao) else { return false };
     unsafe {
         let mut token: HANDLE = null_mut();
         if WTSQueryUserToken(sessao, &mut token) == 0 {

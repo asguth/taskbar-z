@@ -55,6 +55,10 @@ fn main() {
     match instalar(&destino, atualizando) {
         Ok(()) => {
             abrir(&exe);
+            // So agora o servico pode voltar a vigiar: antes, ele abriria o exe dele no
+            // intervalo entre o shell antigo sair e o novo subir (duas versoes juntas).
+            esperar_shell();
+            liberar_servico();
             if !silencioso {
                 if atualizando {
                     mensagem(&format!("Taskbar Z atualizado para {VERSAO}."), MB_OK | MB_ICONINFORMATION);
@@ -72,7 +76,9 @@ fn main() {
             // O shell antigo foi fechado: abre de novo o que estiver la.
             if exe.exists() {
                 abrir(&exe);
+                esperar_shell();
             }
+            liberar_servico();
         }
     }
 }
@@ -92,7 +98,6 @@ fn instalar(destino: &Path, atualizando: bool) -> Result<(), String> {
         // Instalacao nova: abre com o Windows.
         gravar_texto(RUN, "TaskbarZ", &format!("\"{}\"", exe.display()));
     }
-    liberar_servico();
     Ok(())
 }
 
@@ -148,6 +153,17 @@ fn fechar_shell(exe: &Path) {
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(300));
+}
+
+/// Espera o shell novo criar a janela principal (ate 10 s).
+fn esperar_shell() {
+    let classe = wide(CLASSE_PRINCIPAL);
+    for _ in 0..100 {
+        if !unsafe { FindWindowW(classe.as_ptr(), std::ptr::null()) }.is_null() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Tira o aviso de "saida intencional" que o --sair deixa para o servico.

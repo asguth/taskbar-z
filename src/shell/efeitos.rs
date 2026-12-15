@@ -18,16 +18,15 @@ use std::time::Instant;
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
-use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, UpdateWindow};
+use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, CreateSolidBrush, DeleteObject, FillRect, HDC, SetWindowRgn, UpdateWindow};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::dock::{Dock, Tipo as TipoItem};
-use super::superficie::Superficie;
 use super::{Cmd, enfileirar};
 use crate::config::{EfeitoJanela, Lado};
-use crate::gfx::{self, Estilo};
+use crate::gfx::Estilo;
 use crate::win::{janelas, wide};
 
 /// x, y, largura, altura (pixels de tela).
@@ -36,7 +35,10 @@ type R = [f32; 4];
 const CLASSE: &str = "TaskbarZ.Efeito";
 /// Magenta: a cor que a janela das miniaturas deixa transparente.
 const CHAVE: u32 = 0x00FF_00FF;
-const TIRAS: usize = 96;
+/// Cada tira e uma miniatura que o DWM compoe a cada quadro: medido num monitor de 60 Hz,
+/// 24 segura 58-62 fps, 32 oscila (41-52) e 48 cai para 35.
+const TIRAS: usize = 24;
+const CLASSE_FANTASMA: &str = "TaskbarZ.Fantasma";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tipo {
@@ -60,18 +62,23 @@ struct Estado {
 enum Camada {
     /// Janela transparente (color key) onde o DWM desenha as tiras da janela real.
     Miniaturas { hwnd: isize, x: f32, y: f32, tiras: Vec<isize>, fonte: (f32, f32) },
-    Vidro(Superficie),
+    /// Fantasma: janela nativa de cor lisa, cantos por regiao e opacidade do DWM. So
+    /// mover/redimensionar por quadro (nada redesenhado em software): ~0 ms.
+    Vidro(isize),
 }
 
 impl Drop for Camada {
     fn drop(&mut self) {
-        if let Camada::Miniaturas { hwnd, tiras, .. } = self {
-            unsafe {
+        match self {
+            Camada::Miniaturas { hwnd, tiras, .. } => unsafe {
                 for &t in tiras.iter() {
                     DwmUnregisterThumbnail(t);
                 }
                 DestroyWindow(*hwnd as HWND);
-            }
+            },
+            Camada::Vidro(h) => unsafe {
+                DestroyWindow(*h as HWND);
+            },
         }
     }
 }
@@ -89,6 +96,9 @@ struct Anim {
     /// Restaurar pela dock: a janela volta de verdade so no fim.
     ativar_no_fim: bool,
     ativada: bool,
+    /// Quadros desenhados e tempo gasto desenhando (para o log de fps).
+    quadros: u32,
+    custo: f32,
 }
 
 thread_local! {
@@ -110,6 +120,8 @@ pub struct Efeitos {
     anim_windows: Option<i32>,
     /// Janelas que nos mesmos estamos restaurando (o MINIMIZEEND delas nao anima de novo).
     nossas: HashMap<isize, Instant>,
+    /// Tema atual (cor do fantasma).
+    escuro: bool,
 }
 
 impl Drop for Efeitos {
@@ -204,6 +216,21 @@ fn genio(de: R, para: R, lado: Lado, t: f32, n: usize) -> Vec<(f32, f32, R)> {
         .collect()
 }
 
+/// Fundo do fantasma: a cor (COLORREF) fica no GWLP_USERDATA.
+unsafe extern "system" fn proc_fantasma(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if m == WM_ERASEBKGND {
+            let pincel = CreateSolidBrush(GetWindowLongPtrW(h, GWLP_USERDATA) as u32);
+            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            GetClientRect(h, &mut r);
+            FillRect(w as HDC, &r, pincel);
+            DeleteObject(pincel);
+            return 1;
+        }
+        DefWindowProcW(h, m, w, l)
+    }
+}
+
 fn registrar_classe() {
     static UMA: Once = Once::new();
     UMA.call_once(|| unsafe {
@@ -216,14 +243,23 @@ fn registrar_classe() {
             ..std::mem::zeroed()
         };
         RegisterClassW(&wc);
+        let nome = wide(CLASSE_FANTASMA);
+        let wc = WNDCLASSW { lpfnWndProc: Some(proc_fantasma), hInstance: GetModuleHandleW(null()), lpszClassName: nome.as_ptr(), ..std::mem::zeroed() };
+        RegisterClassW(&wc);
     });
 }
 
-/// Janela que nao recebe clique (o mouse passa direto para o que esta atras).
-fn sem_clique(hwnd: isize) {
+/// Janela do fantasma: nao recebe clique, nao rouba foco, fica por cima.
+fn fantasma(escuro: bool) -> isize {
+    registrar_classe();
     unsafe {
-        let ex = GetWindowLongW(hwnd as HWND, GWL_EXSTYLE) as u32;
-        SetWindowLongW(hwnd as HWND, GWL_EXSTYLE, (ex | WS_EX_TRANSPARENT | WS_EX_LAYERED) as i32);
+        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+        let h = CreateWindowExW(ex, wide(CLASSE_FANTASMA).as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+        // Fume do vidro (Glass Dock): escuro no tema escuro, claro no claro.
+        let cor: u32 = if escuro { 0x0024_1E1E } else { 0x00F5_F0F0 };
+        SetWindowLongPtrW(h, GWLP_USERDATA, cor as isize);
+        SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+        h as isize
     }
 }
 
@@ -274,7 +310,7 @@ fn icone_de(docks: &[Dock], h: isize, janela: R) -> Option<(R, Lado, isize)> {
 
 impl Efeitos {
     pub fn novo() -> Efeitos {
-        Efeitos { modo: EfeitoJanela::Nenhum, anims: Vec::new(), estados: HashMap::new(), ganchos: Vec::new(), anim_windows: None, nossas: HashMap::new() }
+        Efeitos { modo: EfeitoJanela::Nenhum, anims: Vec::new(), estados: HashMap::new(), ganchos: Vec::new(), anim_windows: None, nossas: HashMap::new(), escuro: true }
     }
 
     pub fn configurar(&mut self, modo: EfeitoJanela) {
@@ -346,6 +382,7 @@ impl Efeitos {
         if self.modo == EfeitoJanela::Nenhum {
             return;
         }
+        self.escuro = e.escuro;
         self.eventos(docks, e);
         // Janela que ganhou titulo depois de aparecer: passa a ser acompanhada (sem animar).
         for j in abertas {
@@ -368,9 +405,20 @@ impl Efeitos {
                 a.desenhar(1.0, e);
                 i += 1;
             } else if t >= 1.0 + if a.ativada { 0.15 } else { 0.0 } {
-                self.anims.remove(i);
+                let a = self.anims.remove(i);
+                let total = a.inicio.elapsed().as_secs_f32();
+                super::log(&format!(
+                    "efeito {:?} ({}): {:.0} fps, {:.2} ms/quadro",
+                    a.tipo,
+                    if matches!(a.camada, Camada::Miniaturas { .. }) { "miniaturas" } else { "vidro" },
+                    a.quadros as f32 / total,
+                    a.custo / a.quadros.max(1) as f32
+                ));
             } else {
+                let t0 = Instant::now();
                 a.desenhar(t.min(1.0), e);
+                a.custo += t0.elapsed().as_secs_f32() * 1000.0;
+                a.quadros += 1;
                 i += 1;
             }
         }
@@ -463,20 +511,14 @@ impl Efeitos {
             Some(_) => None,
             None => miniaturas(h, de, para, if genio { TIRAS } else { 1 }, dock),
         };
-        let camada = camada.unwrap_or_else(|| {
-            let mut s = Superficie::nova(false, false);
-            sem_clique(s.hwnd);
-            s.alfa = 0;
-            s.mostrar(false);
-            Camada::Vidro(s)
-        });
+        let camada = camada.unwrap_or_else(|| Camada::Vidro(fantasma(self.escuro)));
         let dur = match (tipo, genio, &camada) {
             (Tipo::Minimizar | Tipo::Restaurar, true, Camada::Miniaturas { .. }) => 0.5,
             (Tipo::Abrir, ..) => 0.34,
             (Tipo::Fechar, ..) => 0.22,
             _ => 0.3,
         };
-        self.anims.push(Anim { tipo, hwnd: h, de, para, lado, genio, inicio: Instant::now(), dur, camada, ativar_no_fim: false, ativada: false });
+        self.anims.push(Anim { tipo, hwnd: h, de, para, lado, genio, inicio: Instant::now(), dur, camada, ativar_no_fim: false, ativada: false, quadros: 0, custo: 0.0 });
     }
 }
 
@@ -559,28 +601,31 @@ impl Anim {
                     unsafe { DwmUpdateThumbnailProperties(t, &props) };
                 }
             }
-            Camada::Vidro(sup) => {
+            Camada::Vidro(jan) => {
                 // Fantasma leve: vidro bem claro, so o aro e um veu, para nao escurecer a janela.
                 let (r, alfa) = match self.tipo {
                     // Sai do icone com uma molinha e se desfaz antes de chegar.
                     Tipo::Abrir | Tipo::Restaurar => (lerp_r(self.de, self.para, mola(t)), 0.6 * (1.0 - suave((t - 0.25) / 0.55))),
-                    Tipo::Fechar => (lerp_r(self.de, self.para, suave(t)), 0.5 * (1.0 - suave(t))),
+                    // Fechar so esmaece (redimensionar uma janela do tamanho da tela custa ~12 ms).
+                    Tipo::Fechar => (self.de, 0.5 * (1.0 - suave(t))),
                     Tipo::Maximizar => (lerp_r(self.de, self.para, mola(t)), 0.45 * (1.0 - suave((t - 0.15) / 0.6))),
                     // Minimizar sem miniatura: o vidro encolhe ate o icone.
                     Tipo::Minimizar => (lerp_r(self.de, self.para, suave(t)), 0.6 * (1.0 - suave((t - 0.5) / 0.5))),
                 };
-                let e = &Estilo { transparencia: 1.0, desfoque: true, borda: e.borda.max(0.6), ..e.clone() };
-                let m = 32.0;
-                let (w, h) = (r[2].max(8.0), r[3].max(8.0));
-                sup.mover((r[0] - m) as i32, (r[1] - m) as i32, (w + 2.0 * m) as i32, (h + 2.0 * m) as i32);
-                sup.limpar();
-                if let Some(local) = tiny_skia::Rect::from_xywh(m, m, w, h) {
-                    let raio = 12.0f32.min(w / 2.0).min(h / 2.0);
-                    gfx::sombra(&mut sup.pix, local, raio, e, 0.7);
-                    gfx::vidro(&mut sup.pix, local, raio, e);
+                let _ = e;
+                let (w, h) = (r[2].max(8.0) as i32, r[3].max(8.0) as i32);
+                let raio = 24.min(w / 2).min(h / 2);
+                unsafe {
+                    let j = *jan as HWND;
+                    SetLayeredWindowAttributes(j, 0, (alfa.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
+                    let mut atual = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    GetWindowRect(j, &mut atual);
+                    let mesmo = atual.right - atual.left == w && atual.bottom - atual.top == h;
+                    SetWindowPos(j, HWND_TOPMOST, r[0] as i32, r[1] as i32, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | if mesmo { SWP_NOSIZE } else { 0 });
+                    if !mesmo {
+                        SetWindowRgn(j, CreateRoundRectRgn(0, 0, w + 1, h + 1, raio, raio), 1);
+                    }
                 }
-                sup.alfa = (alfa.clamp(0.0, 1.0) * 255.0) as u8;
-                sup.apresentar();
             }
         }
     }
