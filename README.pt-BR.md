@@ -160,7 +160,7 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 <!-- VT:LINHAS -->
 | Versão | Data | SHA-256 | VirusTotal |
 |---|---|---|---|
-| [0.2.3-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.3-beta) | 2026-12-11 | `7ffe76a3ba2a1013562e0ac67cfe38fca2e69319285be7b637b26fece4259eb1` | [2 / 69 · Ver análise](https://www.virustotal.com/gui/file/7ffe76a3ba2a1013562e0ac67cfe38fca2e69319285be7b637b26fece4259eb1) (falsos positivos do APEX e do Tamiza ML) |
+| [0.2.4-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.4-beta) | 2026-12-15 | `eefa9c037216799302fa1bfa02987125493e3e933683e7ad40476e090c857c25` | [1 / 68 · Ver análise](https://www.virustotal.com/gui/file/eefa9c037216799302fa1bfa02987125493e3e933683e7ad40476e090c857c25) (falso positivo do APEX) |
 
 ## Compilar
 
