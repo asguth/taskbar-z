@@ -668,7 +668,7 @@ mod testes {
     use super::*;
 
     fn linhas(texto: &str) -> Vec<(u32, &str)> {
-        texto.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(n, t)| (n.parse().expect("numero invalido"), t)).collect()
+        texto.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(n, t)| (n.parse().expect("numero invalido"), t)).collect()
     }
 
     /// Toda frase da TABELA tem numero em chaves.txt (frase nova: acrescente no fim de la).
