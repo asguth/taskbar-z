@@ -409,3 +409,24 @@
 418	Ouvrir, réduire, restaurer, agrandir et fermer comme sur macOS. Génie et Échelle changent la réduction.
 419	Génie
 420	Échelle
+421	Un gestionnaire des tâches moderne et rapide pour Windows.
+422	Projet indépendant de Ray-lea · open source (AGPL-3.0) · gratuit, sans télémétrie
+423	Télécharger Argus
+424	Pourquoi Argus
+425	Vraiment rapide
+426	S'ouvre en moins d'une seconde ; changer de page et trier prend au plus 52 ms.
+427	Remonter le temps
+428	Garde 30 jours d'historique : cliquez sur un moment de la courbe pour voir ce qui pesait.
+429	Qui utilise ce fichier
+430	Glissez un fichier ou un dossier dans la fenêtre pour voir quel processus le bloque.
+431	Ports et connexions
+432	Trouvez le programme qui utilise un port et coupez la connexion sur place.
+433	Température et santé du disque
+434	Température et consommation du processeur, santé et attributs SMART des disques.
+435	pour s'ouvrir (Gestionnaire des tâches : 3 s)
+436	pour changer de page et trier
+437	30 jours
+438	d'historique à consulter
+439	Mesures publiées par le projet Argus lui-même.
+440	Argus peut remplacer le Gestionnaire des tâches et s'ouvrir avec Ctrl+Maj+Échap ; l'élément Gestionnaire des tâches du menu Z l'ouvre alors aussi. Argus n'est pas fait par l'équipe de Taskbar Z.
+441	Envie d'un meilleur gestionnaire des tâches ? Sur la page Argus, nous recommandons Argus : un projet indépendant et open source, rapide, avec un historique d'utilisation, assorti à la barre et au dock.

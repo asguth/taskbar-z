@@ -420,3 +420,24 @@
 418	Abrir, minimizar, restaurar, maximizar e fechar como no macOS. Gênio e Escala mudam o minimizar.
 419	Gênio
 420	Escala
+421	Um gerenciador de tarefas moderno e rápido para Windows.
+422	Projeto independente de Ray-lea · código aberto (AGPL-3.0) · grátis, sem telemetria
+423	Baixar o Argus
+424	Por que o Argus
+425	Rápido de verdade
+426	Abre em menos de um segundo; trocar de página e ordenar leva até 52 ms.
+427	Volta no tempo
+428	Guarda 30 dias de histórico: clique num momento da curva e veja o que pesava.
+429	Quem está usando o arquivo
+430	Arraste um arquivo ou pasta para a janela e veja qual processo está segurando.
+431	Portas e conexões
+432	Ache o programa que usa uma porta e derrube a conexão ali mesmo.
+433	Temperatura e saúde do disco
+434	Temperatura e consumo da CPU, saúde e atributos SMART dos discos.
+435	para abrir (Gerenciador de Tarefas: 3 s)
+436	para trocar de página e ordenar
+437	30 dias
+438	de histórico para revisar
+439	Medições publicadas pelo próprio projeto Argus.
+440	O Argus pode tomar o lugar do Gerenciador de Tarefas e abrir com Ctrl+Shift+Esc; aí o item Gerenciador de Tarefas do menu Z também abre ele. O Argus não é feito pela equipe do Taskbar Z.
+441	Quer um gerenciador de tarefas melhor? Na página Argus indicamos o Argus: um projeto independente, de código aberto, rápido e com histórico de uso, que combina com a barra e a dock.

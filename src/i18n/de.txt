@@ -409,3 +409,24 @@
 418	Öffnen, Minimieren, Wiederherstellen, Maximieren und Schließen wie unter macOS. Trichter und Skalieren ändern das Minimieren.
 419	Trichter
 420	Skalieren
+421	Ein schneller, moderner Task-Manager für Windows.
+422	Unabhängiges Projekt von Ray-lea · Open Source (AGPL-3.0) · kostenlos, ohne Telemetrie
+423	Argus herunterladen
+424	Warum Argus
+425	Wirklich schnell
+426	Startet in unter einer Sekunde; Seitenwechsel und Sortieren dauern höchstens 52 ms.
+427	Zurück in der Zeit
+428	Speichert 30 Tage Verlauf: Klicke auf einen Moment im Diagramm und sieh, was gebremst hat.
+429	Wer die Datei benutzt
+430	Ziehe eine Datei oder einen Ordner ins Fenster und sieh, welcher Prozess sie festhält.
+431	Ports und Verbindungen
+432	Finde das Programm hinter einem Port und trenne die Verbindung direkt dort.
+433	Temperatur und Festplattenzustand
+434	CPU-Temperatur und -Leistungsaufnahme, Festplattenzustand und SMART-Werte.
+435	zum Starten (Task-Manager: 3 s)
+436	für Seitenwechsel und Sortieren
+437	30 Tage
+438	Verlauf zum Nachsehen
+439	Messwerte vom Argus-Projekt selbst veröffentlicht.
+440	Argus kann den Task-Manager ersetzen und mit Strg+Umschalt+Esc starten; dann öffnet ihn auch der Eintrag Task-Manager im Z-Menü. Argus stammt nicht vom Taskbar-Z-Team.
+441	Lust auf einen besseren Task-Manager? Auf der Seite Argus empfehlen wir Argus: ein unabhängiges Open-Source-Projekt, schnell, mit Nutzungsverlauf, passend zu Leiste und Dock.

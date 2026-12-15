@@ -1,0 +1,3 @@
+argus.svg: logo do Argus (https://github.com/Ray-lea/Argus), de Ray-lea, licenca AGPL-3.0.
+Copiado sem alteracoes de resources/logo.svg, so para a pagina "Argus" das Preferencias
+apontar o projeto. O Argus e um projeto independente, sem ligacao com o Taskbar Z.

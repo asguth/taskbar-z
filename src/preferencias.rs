@@ -25,6 +25,7 @@ enum Pagina {
     Monitores,
     MouseHider,
     Explorer,
+    Argus,
     Sobre,
 }
 
@@ -36,7 +37,15 @@ const ARKE_SVG: &str = include_str!("../assets/arke/arke.svg");
 /// Terracota do Arke.
 const ARKE_COR: [u8; 3] = [0xC2, 0x41, 0x0C];
 
-const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
+/// Pagina do Argus (gerenciador de tarefas indicado na pagina Argus).
+const ARGUS: &str = "https://github.com/Ray-lea/Argus";
+const ARGUS_DOWNLOAD: &str = "https://github.com/Ray-lea/Argus/releases/latest";
+/// Logo do Argus (de Ray-lea, AGPL-3.0; ver assets/argus/LEIA-ME.txt).
+const ARGUS_SVG: &str = include_str!("../assets/argus/argus.svg");
+/// Azul do Argus.
+const ARGUS_COR: [u8; 3] = [0x4C, 0xC2, 0xFF];
+
+const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 10] = [
     (Pagina::Geral, "Geral", "gear-six", [0x8E, 0x8E, 0x93]),
     (Pagina::Aparencia, "Aparência", "palette", [0x0A, 0x84, 0xFF]),
     (Pagina::Monitores, "Monitores", "monitor", [0x7D, 0x4C, 0xFF]),
@@ -45,6 +54,7 @@ const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
     (Pagina::Fixados, "Apps Fixados", "push-pin", [0xFF, 0x9F, 0x0A]),
     (Pagina::MouseHider, "Mouse Hider", "cursor", [0x0E, 0x7C, 0x70]),
     (Pagina::Explorer, "Arke", "folder-simple", ARKE_COR),
+    (Pagina::Argus, "Argus", "pulse", ARGUS_COR),
     (Pagina::Sobre, "Sobre", "info", [0xBF, 0x5A, 0xF2]),
 ];
 
@@ -84,6 +94,8 @@ struct Prefs {
     lista_fixados: ListaArrastavel,
     /// Logo do Arke ja rasterizado.
     arte_arke: Option<TextureHandle>,
+    /// Logo do Argus ja rasterizado.
+    arte_argus: Option<TextureHandle>,
 }
 
 /// Estado de uma lista arrastavel.
@@ -177,6 +189,7 @@ pub fn rodar() -> i32 {
                 lista_status: ListaArrastavel::default(),
                 lista_fixados: ListaArrastavel::default(),
                 arte_arke: None,
+                arte_argus: None,
             }))
         }),
     );
@@ -1448,15 +1461,135 @@ impl Prefs {
 
     fn logo_arke(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
         if self.arte_arke.is_none() {
-            let lado = 192u32;
-            let arvore = resvg::usvg::Tree::from_str(ARKE_SVG, &resvg::usvg::Options::default()).ok()?;
-            let mut px = resvg::tiny_skia::Pixmap::new(lado, lado)?;
-            let k = lado as f32 / arvore.size().width().max(arvore.size().height());
-            resvg::render(&arvore, resvg::tiny_skia::Transform::from_scale(k, k), &mut px.as_mut());
-            let img = ColorImage::from_rgba_premultiplied([lado as usize, lado as usize], px.data());
-            self.arte_arke = Some(ctx.load_texture("arke", img, TextureOptions::LINEAR));
+            self.arte_arke = Some(ctx.load_texture("arke", svg_para_imagem(ARKE_SVG)?, TextureOptions::LINEAR));
         }
         self.arte_arke.as_ref().map(|t| t.id())
+    }
+
+    fn logo_argus(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        if self.arte_argus.is_none() {
+            self.arte_argus = Some(ctx.load_texture("argus", svg_para_imagem(ARGUS_SVG)?, TextureOptions::LINEAR));
+        }
+        self.arte_argus.as_ref().map(|t| t.id())
+    }
+
+    /// Ilustracao de uma janela do Argus: curvas de CPU e memoria correndo e a lista de
+    /// processos com barras de uso.
+    fn janela_argus(ui: &mut egui::Ui) {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::hover());
+        let p = ui.painter();
+        let azul = rgb(ARGUS_COR);
+        let roxo = rgb([0xB3, 0x88, 0xFF]);
+        p.rect_filled(r.translate(vec2(0.0, 4.0)).expand(2.0), CornerRadius::same(18), Color32::from_black_alpha(40));
+        p.rect_filled(r, CornerRadius::same(16), Color32::from_rgb(28, 30, 35));
+        p.rect_stroke(r, CornerRadius::same(16), Stroke::new(1.0, Color32::from_white_alpha(24)), StrokeKind::Inside);
+        let t = ui.input(|i| i.time) as f32;
+        // Abas de recurso a esquerda.
+        let lado = Rect::from_min_max(pos2(r.left() + 8.0, r.top() + 12.0), pos2(r.left() + 104.0, r.bottom() - 8.0));
+        for (i, cor) in [azul, roxo, rgb([0x5D, 0xD3, 0x9E]), rgb([0xF5, 0xC2, 0x6B])].iter().enumerate() {
+            let a = Rect::from_min_size(pos2(lado.left(), lado.top() + i as f32 * 28.0), vec2(lado.width(), 24.0));
+            if i == 0 {
+                p.rect_filled(a, CornerRadius::same(8), azul.gamma_multiply(0.22));
+            }
+            p.circle_filled(pos2(a.left() + 12.0, a.center().y), 4.0, *cor);
+            p.rect_filled(Rect::from_min_size(pos2(a.left() + 24.0, a.center().y - 3.0), vec2((a.width() - 34.0) * [0.8, 0.6, 0.7, 0.5][i], 6.0)), CornerRadius::same(3), Color32::from_white_alpha(if i == 0 { 120 } else { 50 }));
+        }
+        // Grafico: duas curvas que andam para a esquerda.
+        let g = Rect::from_min_max(pos2(lado.right() + 12.0, r.top() + 12.0), pos2(r.right() - 12.0, r.top() + 84.0));
+        p.rect_filled(g, CornerRadius::same(8), Color32::from_white_alpha(6));
+        for (cor, base, amp, freq) in [(roxo, 0.45f32, 0.12f32, 0.9f32), (azul, 0.6, 0.25, 1.7)] {
+            let pts: Vec<Pos2> = (0..=48)
+                .map(|k| {
+                    let x = k as f32 / 48.0;
+                    let v = base + amp * ((x * 7.0 + t * freq).sin() * 0.6 + (x * 13.0 + t * freq * 1.6).sin() * 0.4);
+                    pos2(g.left() + x * g.width(), g.bottom() - v.clamp(0.05, 0.95) * g.height())
+                })
+                .collect();
+            p.add(egui::Shape::line(pts, Stroke::new(1.6, cor)));
+        }
+        // Processos: nome, barra de uso que oscila.
+        for i in 0..3 {
+            let y = g.bottom() + 10.0 + i as f32 * 22.0;
+            let linha = Rect::from_min_size(pos2(g.left(), y), vec2(g.width(), 18.0));
+            p.rect_filled(Rect::from_center_size(pos2(linha.left() + 8.0, linha.center().y), vec2(12.0, 12.0)), CornerRadius::same(3), Color32::from_gray(110));
+            p.rect_filled(Rect::from_min_size(pos2(linha.left() + 22.0, linha.center().y - 3.0), vec2(linha.width() * [0.3, 0.22, 0.26][i], 6.0)), CornerRadius::same(3), Color32::from_white_alpha(90));
+            let uso = 0.35 + 0.3 * (t * (0.8 + i as f32 * 0.5) + i as f32).sin().abs();
+            let trilho = Rect::from_min_size(pos2(linha.right() - 120.0, linha.center().y - 3.0), vec2(108.0, 6.0));
+            p.rect_filled(trilho, CornerRadius::same(3), Color32::from_white_alpha(14));
+            p.rect_filled(Rect::from_min_size(trilho.min, vec2(trilho.width() * uso, 6.0)), CornerRadius::same(3), azul.gamma_multiply(0.85));
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    }
+
+    /// Indica o Argus, um gerenciador de tarefas moderno e de codigo aberto (projeto
+    /// independente, de Ray-lea). Mesmo esquema da pagina do Arke.
+    fn pagina_argus(&mut self, ui: &mut egui::Ui) {
+        let logo = self.logo_argus(ui.ctx());
+        cartao(ui, "", |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if let Some(l) = logo {
+                    ui.add(egui::Image::new((l, vec2(64.0, 64.0))));
+                }
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Argus").family(forte()).size(22.0).color(TEXTO));
+                    ui.label(RichText::new(tr("Um gerenciador de tarefas moderno e rápido para Windows.")).color(TEXTO));
+                    ui.label(RichText::new(tr("Projeto independente de Ray-lea · código aberto (AGPL-3.0) · grátis, sem telemetria")).size(11.0).color(FRACO));
+                });
+            });
+            ui.add_space(8.0);
+            Self::janela_argus(ui);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if botao(ui, "Baixar o Argus", true).clicked() {
+                    win::abrir(ARGUS_DOWNLOAD);
+                }
+                if botao(ui, "Ver no GitHub", false).clicked() {
+                    win::abrir(ARGUS);
+                }
+            });
+            ui.add_space(4.0);
+        });
+        cartao(ui, "Por que o Argus", |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (titulo, txt) in [
+                ("Rápido de verdade", "Abre em menos de um segundo; trocar de página e ordenar leva até 52 ms."),
+                ("Volta no tempo", "Guarda 30 dias de histórico: clique num momento da curva e veja o que pesava."),
+                ("Quem está usando o arquivo", "Arraste um arquivo ou pasta para a janela e veja qual processo está segurando."),
+                ("Portas e conexões", "Ache o programa que usa uma porta e derrube a conexão ali mesmo."),
+                ("Temperatura e saúde do disco", "Temperatura e consumo da CPU, saúde e atributos SMART dos discos."),
+            ] {
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 3.0, rgb(ARGUS_COR));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new(tr(titulo)).family(forte()).color(TEXTO));
+                        ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
+                    });
+                });
+            }
+        });
+        cartao(ui, "Em números", |ui| {
+            ui.horizontal(|ui| {
+                let larg = ((ui.available_width() - 16.0) / 3.0).floor();
+                for (valor, txt) in [("0,7 s", "para abrir (Gerenciador de Tarefas: 3 s)"), ("28–52 ms", "para trocar de página e ordenar"), ("30 dias", "de histórico para revisar")] {
+                    let (r, _) = ui.allocate_exact_size(vec2(larg, 72.0), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha(8));
+                    p.text(pos2(r.left() + 12.0, r.top() + 22.0), egui::Align2::LEFT_CENTER, tr(valor), FontId::new(20.0, forte()), rgb(ARGUS_COR));
+                    let galeria = ui.fonts_mut(|f| f.layout(tr(txt).to_string(), FontId::proportional(11.0), FRACO, larg - 24.0));
+                    p.galley(pos2(r.left() + 12.0, r.top() + 38.0), galeria, FRACO);
+                }
+            });
+            ui.label(RichText::new(tr("Medições publicadas pelo próprio projeto Argus.")).size(10.5).color(FRACO));
+        });
+        cartao(ui, "Com o Taskbar Z", |ui| {
+            ui.label(RichText::new(tr("O Argus pode tomar o lugar do Gerenciador de Tarefas e abrir com Ctrl+Shift+Esc; aí o item Gerenciador de Tarefas do menu Z também abre ele. O Argus não é feito pela equipe do Taskbar Z.")).size(12.0).color(FRACO));
+        });
     }
 
     /// Ilustracao de uma janela do Arke: abas verticais, lista de arquivos e painel de previa.
@@ -1812,13 +1945,24 @@ impl Prefs {
     }
 }
 
+/// Rasteriza um logo SVG em 192 px (Arke, Argus).
+fn svg_para_imagem(svg: &str) -> Option<ColorImage> {
+    let lado = 192u32;
+    let arvore = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+    let mut px = resvg::tiny_skia::Pixmap::new(lado, lado)?;
+    let k = lado as f32 / arvore.size().width().max(arvore.size().height());
+    resvg::render(&arvore, resvg::tiny_skia::Transform::from_scale(k, k), &mut px.as_mut());
+    Some(ColorImage::from_rgba_premultiplied([lado as usize, lado as usize], px.data()))
+}
+
 /// Passos do tutorial: (glifo, cor do ladrilho, titulo, texto).
-const TUTORIAL: [(&str, [u8; 3], &str, &str); 7] = [
+const TUTORIAL: [(&str, [u8; 3], &str, &str); 8] = [
     ("", [0x0A, 0x84, 0xFF], "Bem-vindo ao Taskbar Z", "Uma barra de menus no topo e uma dock embaixo, em vidro Liquid Glass, no lugar da barra de tarefas do Windows. Em um minuto você conhece o principal — ou pule e explore sozinho."),
     ("list", [0x5E, 0x5C, 0xE6], "Barra de menus", "O Z abre o menu do sistema; ao lado ficam o app em foco e os menus dele. Com um menu aberto, passar o mouse por outro item troca de menu, e parar o mouse no relógio mostra o calendário."),
     ("squares-four", [0x30, 0xB0, 0xC7], "Dock", "Clique para abrir ou alternar apps. Arraste para reordenar, arraste para fora para desafixar e solte arquivos nela para fixar. Parar o mouse num app aberto mostra as miniaturas das janelas."),
     ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Ícones de status", "Rede, monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Em Barra de Menus você escolhe quais aparecem e, arrastando, a ordem."),
     ("folder-simple", ARKE_COR, "Arke", "Quer um explorador de arquivos mais moderno? Na página Arke indicamos o Arke: um projeto independente, de código aberto, rápido e bonito, que combina com a barra e a dock."),
+    ("pulse", ARGUS_COR, "Argus", "Quer um gerenciador de tarefas melhor? Na página Argus indicamos o Argus: um projeto independente, de código aberto, rápido e com histórico de uso, que combina com a barra e a dock."),
     ("cursor", [0x0E, 0x7C, 0x70], "Mouse Hider", "Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora."),
     ("gear-six", [0x8E, 0x8E, 0x93], "Tudo seguro", "Para voltar à barra do Windows: clique no Z → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica."),
 ];
@@ -1934,6 +2078,7 @@ impl eframe::App for Prefs {
                     Pagina::Monitores => self.pagina_monitores(ui),
                     Pagina::MouseHider => self.pagina_mouse(ui),
                     Pagina::Explorer => self.pagina_explorer(ui),
+                    Pagina::Argus => self.pagina_argus(ui),
                     Pagina::Sobre => self.pagina_sobre(ui),
                 }
                 ui.add_space(20.0);
