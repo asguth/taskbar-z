@@ -4,6 +4,7 @@
 
 pub mod barra;
 pub mod dock;
+pub mod efeitos;
 pub mod fundo;
 pub mod menus;
 pub mod popup;
@@ -183,6 +184,8 @@ pub struct App {
     tique: u64,
     tela_cheia: HashSet<isize>,
     lixeira_cheia: bool,
+    /// Animacoes de janela (abrir, minimizar, restaurar, maximizar, fechar).
+    efeitos: efeitos::Efeitos,
 }
 
 thread_local! {
@@ -335,6 +338,7 @@ pub fn rodar() -> i32 {
         tique: 0,
         tela_cheia: HashSet::new(),
         lixeira_cheia: sistema::lixeira_cheia(),
+        efeitos: efeitos::Efeitos::novo(),
     };
     // O Settings (processo comum) manda mensagens mesmo se o shell estiver elevado.
     unsafe {
@@ -531,6 +535,7 @@ impl App {
             appbar::restaurar_barra_windows();
         }
         mouse_hider::configurar(self.cfg.mouse_hider.ativo, self.cfg.mouse_hider.segundos);
+        self.efeitos.configurar(if self.cfg.aparencia.animacoes { self.cfg.dock.efeito_janelas } else { config::EfeitoJanela::Nenhum });
         unsafe { UnregisterHotKey(self.principal as HWND, HOTKEY_MOUSE) };
         if self.cfg.mouse_hider.ativo
             && let Some((mods, vk)) = mouse_hider::atalho::interpretar(&self.cfg.mouse_hider.atalho)
@@ -963,6 +968,7 @@ impl App {
             || self.previa_pend.is_some()
             || self.cal_pend.is_some()
             || self.cal_hover
+            || self.efeitos.animando()
     }
 
     /// Calendario no hover do relogio: 300 ms parado abre (sem tirar o foco do app); sair do
@@ -1079,6 +1085,7 @@ impl App {
             self.medidor = (0, Instant::now(), 0.0);
         }
         self.ultimo_quadro = agora;
+        self.efeitos.passo(&self.docks, &self.janelas, &self.estilo);
         let p = win::cursor();
         let animar = self.cfg.aparencia.animacoes;
         let passo = if animar { dt / 0.22 } else { 1.0 };
@@ -1537,7 +1544,9 @@ impl App {
                 } else {
                     // Traz todas as minimizadas? So a primeira (a mais recente na ordem Z).
                     let _ = exe;
-                    enfileirar(Cmd::Ativar(it.janelas[0]));
+                    if !self.efeitos.restaurar(it.janelas[0], &self.docks, i, idx) {
+                        enfileirar(Cmd::Ativar(it.janelas[0]));
+                    }
                 }
             }
         }

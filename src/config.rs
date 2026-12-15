@@ -53,6 +53,17 @@ pub enum AnimacaoAbrir {
     Nenhuma,
 }
 
+/// Animacao das janelas (abrir, minimizar, restaurar, maximizar, fechar), no estilo do macOS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EfeitoJanela {
+    /// Minimizar entorta a janela para dentro do icone, como o efeito Genio.
+    Genio,
+    /// Minimizar encolhe a janela inteira ate o icone.
+    Escala,
+    /// Deixa as animacoes do Windows.
+    Nenhum,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EstiloBarra {
     /// Vidro de ponta a ponta, colado no topo.
@@ -217,6 +228,7 @@ pub struct Dock {
     pub atraso_mostrar_ms: u32,
     pub atraso_ocultar_ms: u32,
     pub animacao_abrir: AnimacaoAbrir,
+    pub efeito_janelas: EfeitoJanela,
 }
 
 impl Default for Dock {
@@ -246,6 +258,7 @@ impl Default for Dock {
             atraso_mostrar_ms: 120,
             atraso_ocultar_ms: 450,
             animacao_abrir: AnimacaoAbrir::Quicar,
+            efeito_janelas: EfeitoJanela::Genio,
         }
     }
 }

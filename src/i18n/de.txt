@@ -405,3 +405,7 @@
 414	Verfügbar
 415	Bluetooth-Einstellungen…
 416	Menüleiste & Dock
+417	Fensteranimationen
+418	Öffnen, Minimieren, Wiederherstellen, Maximieren und Schließen wie unter macOS. Trichter und Skalieren ändern das Minimieren.
+419	Trichter
+420	Skalieren

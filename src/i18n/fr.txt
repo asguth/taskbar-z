@@ -405,3 +405,7 @@
 414	Disponible
 415	Paramètres Bluetooth…
 416	Barre et Dock
+417	Animations des fenêtres
+418	Ouvrir, réduire, restaurer, agrandir et fermer comme sur macOS. Génie et Échelle changent la réduction.
+419	Génie
+420	Échelle

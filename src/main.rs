@@ -93,6 +93,11 @@ fn main() {
         win::appbar::reparar_barra_vazia();
         0
     } else {
+        // "Abrir com o Windows" so checa se o valor existe: uma build de dev que ligou a opcao
+        // deixava o logon abrindo o exe antigo. A copia instalada retoma o valor para si.
+        if atualizacao::instalado() && win::sistema::autostart() {
+            win::sistema::definir_autostart(true);
+        }
         if let Some(i) = args.iter().position(|a| a == "--reiniciar")
             && let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok())
         {

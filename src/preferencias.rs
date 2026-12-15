@@ -11,7 +11,7 @@ use eframe::egui::{
     Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, UiBuilder, pos2, vec2,
 };
 
-use crate::config::{AnimacaoAbrir, Comportamento, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
+use crate::config::{AnimacaoAbrir, Comportamento, EfeitoJanela, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
 use crate::i18n::{tr, trf, Idioma};
 use crate::{atualizacao, logo, mouse_hider, servico, win};
 
@@ -1181,6 +1181,11 @@ impl Prefs {
                     (AnimacaoAbrir::Nenhuma, "Nenhuma"),
                 ],
             );
+        });
+        cartao(ui, "Animação das janelas", |ui| {
+            ui.label(RichText::new(tr("Abrir, minimizar, restaurar, maximizar e fechar como no macOS. Gênio e Escala mudam o minimizar.")).size(11.5).color(FRACO));
+            ui.add_space(4.0);
+            segmentado(ui, &mut d.efeito_janelas, &[(EfeitoJanela::Genio, "Gênio"), (EfeitoJanela::Escala, "Escala"), (EfeitoJanela::Nenhum, "Nenhuma")]);
         });
         if d.comportamento == Comportamento::AutoOcultar {
             cartao(ui, "Auto-ocultar", |ui| {

@@ -186,6 +186,14 @@ impl Dock {
         }
     }
 
+    /// Retangulo do icone na tela (x, y, w, h): de onde a janela sai e para onde ela volta.
+    pub fn rect_icone(&self, i: usize) -> Option<[f32; 4]> {
+        let &(u, tam) = self.geo.get(i)?;
+        let v = self.painel.0 + (self.painel.1 - self.painel.0 - tam) / 2.0;
+        let r = self.r(u, v, tam, tam)?;
+        Some([self.sup.x as f32 + r.left(), self.sup.y as f32 + r.top(), r.width(), r.height()])
+    }
+
     fn painel_v1(&self) -> f32 {
         self.painel.1
     }

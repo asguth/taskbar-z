@@ -52,6 +52,8 @@ pub struct Superficie {
     bits: *mut u8,
     velho: HGDIOBJ,
     pub visivel: bool,
+    /// Opacidade da janela inteira (o fantasma das animacoes de janela some por aqui).
+    pub alfa: u8,
     desfoque: bool,
     regiao: Vec<(i32, i32, i32, i32, i32)>,
     /// Janela do desfoque (0 = sem desfoque).
@@ -91,6 +93,7 @@ impl Superficie {
             bits: null_mut(),
             velho: null_mut(),
             visivel: false,
+            alfa: 255,
             desfoque: false,
             regiao: Vec::new(),
             fundo: 0,
@@ -158,7 +161,7 @@ impl Superficie {
         let pos = POINT { x: self.x, y: self.y };
         let tam = SIZE { cx: self.w, cy: self.h };
         let origem = POINT { x: 0, y: 0 };
-        let mistura = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let mistura = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: self.alfa, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe { UpdateLayeredWindow(self.hwnd as HWND, null_mut(), &pos, &tam, self.dc, &origem, 0, &mistura, ULW_ALPHA) };
     }
 

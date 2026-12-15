@@ -484,9 +484,9 @@ fn crescente(pix: &mut Pixmap, forma: &Path, mascara: &tiny_skia::Mask, dx: f32,
     }
 }
 
-/// O Liquid Glass, seguindo a receita do CSS de referencia:
-/// desfoque (DWM, por tras) + tinta branca 25% + brilho `inset 2px 2px 1px` e
-/// `inset -1px -1px 1px 1px` branco 50%. A sombra externa fica em [`sombra`].
+/// Vidro fume no estilo do Glass Dock: desfoque (DWM, por tras) + corpo escuro translucido,
+/// uma luz suave descendo do topo e um aro fino de 1 px, mais claro em cima e quase sumindo
+/// embaixo. A sombra externa fica em [`sombra`].
 pub fn vidro(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo) {
     vidro_com(pix, r, raio, e, true);
 }
@@ -498,27 +498,45 @@ pub fn vidro_liso(pix: &mut Pixmap, r: Rect, e: &Estilo) {
 
 fn vidro_com(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, brilho: bool) {
     let Some(forma) = arredondado(r, raio) else { return };
-    // Tinta: transparencia 0.72 (padrao) = 25% de branco, como no CSS.
+    // Corpo fume: transparencia 0.72 (padrao) = ~70% de opacidade, como no Glass Dock.
     let opaco = 1.0 - e.transparencia;
-    let extra = if e.desfoque { 0.0 } else { 0.2 };
+    let extra = if e.desfoque { 0.0 } else { 0.18 };
     let k = e.forca_tinta;
-    let (br, bg, bb) = if e.escuro { (28.0, 28.0, 34.0) } else { (255.0, 255.0, 255.0) };
+    let (br, bg, bb) = if e.escuro { (16.0, 16.0, 20.0) } else { (246.0, 246.0, 249.0) };
     let mix = |a: f32, t: u8| (a * (1.0 - k) + t as f32 * k) as u8;
-    let a = (0.07 + opaco * 0.65 + extra).min(0.95);
+    let a = (0.45 + opaco * 0.9 + extra).min(0.96);
     let mut corpo = Paint { anti_alias: true, ..Paint::default() };
     corpo.set_color(rgba(mix(br, e.tinta[0]), mix(bg, e.tinta[1]), mix(bb, e.tinta[2]), a));
     pix.fill_path(&forma, &corpo, FillRule::Winding, Transform::identity(), None);
+    // Luz do topo: degrade branco que some antes da metade.
+    let luz = if e.escuro { 0.07 } else { 0.30 };
+    if let Some(g) = LinearGradient::new(
+        Point::from_xy(0.0, r.top()),
+        Point::from_xy(0.0, r.top() + r.height() * 0.55),
+        vec![GradientStop::new(0.0, branco(luz)), GradientStop::new(1.0, branco(0.0))],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let p = Paint { anti_alias: true, shader: g, ..Paint::default() };
+        pix.fill_path(&forma, &p, FillRule::Winding, Transform::identity(), None);
+    }
     if !brilho || e.borda <= 0.01 {
         return;
     }
-    let Some(mut mascara) = tiny_skia::Mask::new(pix.width(), pix.height()) else { return };
-    mascara.fill_path(&forma, FillRule::Winding, true, Transform::identity());
-    let f = e.borda * if e.escuro { 0.55 } else { 1.0 };
-    // inset 2px 2px 1px rgba(255,255,255,.5): duas passadas meio deslocadas = o 1px de blur.
-    // So a luz de cima/esquerda, suave: o contorno claro em volta (o inset de baixo/direita)
-    // lia como uma borda cinza.
-    crescente(pix, &forma, &mascara, 2.0, 2.0, branco(0.14 * f));
-    crescente(pix, &forma, &mascara, 1.0, 1.0, branco(0.18 * f));
+    // Aro de 1 px por dentro da forma, degrade vertical: claro em cima, discreto embaixo.
+    let f = e.borda;
+    let (cima, baixo) = if e.escuro { (branco(0.30 * f), branco(0.07 * f)) } else { (branco(0.85 * f), preto(0.10 * f)) };
+    let Some(aro) = arredondado(Rect::from_ltrb(r.left() + 0.5, r.top() + 0.5, r.right() - 0.5, r.bottom() - 0.5).unwrap_or(r), (raio - 0.5).max(0.0)) else { return };
+    if let Some(g) = LinearGradient::new(
+        Point::from_xy(0.0, r.top()),
+        Point::from_xy(0.0, r.bottom()),
+        vec![GradientStop::new(0.0, cima), GradientStop::new(1.0, baixo)],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        let p = Paint { anti_alias: true, shader: g, ..Paint::default() };
+        pix.stroke_path(&aro, &p, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
+    }
 }
 
 /// Hover/selecao: `background: rgba(255,255,255,.5)` + `box-shadow: inset -2px -2px 2px rgba(0,0,0,.1)`.

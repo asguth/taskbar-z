@@ -416,3 +416,7 @@
 414	Disponível
 415	Configurações de Bluetooth…
 416	Barra e Dock
+417	Animação das janelas
+418	Abrir, minimizar, restaurar, maximizar e fechar como no macOS. Gênio e Escala mudam o minimizar.
+419	Gênio
+420	Escala
