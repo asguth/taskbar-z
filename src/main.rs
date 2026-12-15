@@ -51,6 +51,12 @@ fn main() {
     } else if tem("--remover-servico") {
         resultado(servico::remover(), i18n::tr("Serviço do Taskbar Z removido."))
     } else if tem("--config") {
+        // Reaberta depois de atualizar: espera a janela antiga liberar a trava de janela unica.
+        if let Some(i) = args.iter().position(|a| a == "--reiniciar")
+            && let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok())
+        {
+            esperar_sair(pid);
+        }
         preferencias::rodar()
     } else if tem("--sair") {
         // Fecha o shell que estiver rodando, pelo caminho normal (restaura tudo). Com o servico

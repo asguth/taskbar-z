@@ -19,6 +19,8 @@ const SEM_JANELA: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 pub struct Release {
     pub versao: String,
     pub instalador: String,
+    /// Tamanho do instalador em bytes (para a barra de progresso; 0 = desconhecido).
+    pub tamanho: u64,
 }
 
 /// Pasta da instalacao por usuario (a mesma que o instalador usa).
@@ -52,16 +54,16 @@ pub fn ultima() -> Result<Release, String> {
     let corpo = curl(&[&format!("https://api.github.com/repos/{REPO}/releases/latest")])?;
     let j: serde_json::Value = serde_json::from_slice(&corpo).map_err(|e| format!("resposta invalida: {e}"))?;
     let tag = j["tag_name"].as_str().ok_or("release sem tag")?;
-    let instalador = j["assets"]
+    let (instalador, tamanho) = j["assets"]
         .as_array()
         .and_then(|a| {
             a.iter().find_map(|x| {
                 let nome = x["name"].as_str()?.to_lowercase();
-                (nome.starts_with("taskbarz-setup") && nome.ends_with(".exe")).then(|| x["browser_download_url"].as_str().map(str::to_string))?
+                (nome.starts_with("taskbarz-setup") && nome.ends_with(".exe")).then(|| x["browser_download_url"].as_str().map(|u| (u.to_string(), x["size"].as_u64().unwrap_or(0))))?
             })
         })
         .ok_or("release sem instalador")?;
-    Ok(Release { versao: tag.trim_start_matches('v').to_string(), instalador })
+    Ok(Release { versao: tag.trim_start_matches('v').to_string(), instalador, tamanho })
 }
 
 /// "1.2.3-beta.2" -> ([1,2,3], Some("beta.2")).
@@ -114,16 +116,47 @@ pub fn verificar() -> Result<Option<Release>, String> {
     Ok(mais_nova(&r.versao, VERSAO).then_some(r))
 }
 
-/// Baixa o instalador e o roda em modo silencioso (ele fecha este processo).
+/// Baixa o instalador (atualizando o progresso em ESTADO) e o roda em modo silencioso. O
+/// instalador fecha o shell e abre a versao nova; aqui so se espera ele terminar, e o estado
+/// vira Instalado (as Preferencias entao se reabrem pela versao nova).
 pub fn instalar(r: &Release) -> Result<(), String> {
     let destino = std::env::temp_dir().join(format!("TaskbarZ-Setup-{}.exe", r.versao));
-    let destino_txt = destino.to_string_lossy().to_string();
-    curl(&["-o", &destino_txt, &r.instalador])?;
-    if std::fs::metadata(&destino).map(|m| m.len()).unwrap_or(0) < 100 * 1024 {
+    let _ = std::fs::remove_file(&destino);
+    let sistema = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\System32\\curl.exe";
+    let mut filho = std::process::Command::new(sistema)
+        .args(["-sSfL", "--max-time", "600", "-H", "User-Agent: TaskbarZ-atualizador", "-o"])
+        .arg(&destino)
+        .arg(&r.instalador)
+        .creation_flags(SEM_JANELA)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("curl: {e}"))?;
+    let status = loop {
+        let recebido = std::fs::metadata(&destino).map(|m| m.len()).unwrap_or(0);
+        definir(Estado::Baixando { versao: r.versao.clone(), recebido, total: r.tamanho });
+        match filho.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(150)),
+            Err(e) => return Err(format!("curl: {e}")),
+        }
+    };
+    if !status.success() {
+        let mut erro = String::new();
+        if let Some(mut e) = filho.stderr.take() {
+            use std::io::Read;
+            let _ = e.read_to_string(&mut erro);
+        }
+        return Err(if erro.trim().is_empty() { "download falhou".into() } else { erro.trim().to_string() });
+    }
+    let baixado = std::fs::metadata(&destino).map(|m| m.len()).unwrap_or(0);
+    if baixado < 100 * 1024 || (r.tamanho > 0 && baixado != r.tamanho) {
         return Err("download incompleto".into());
     }
     log(&format!("atualizacao: instalando {} ({})", r.versao, destino.display()));
-    std::process::Command::new(&destino).arg("--silencioso").spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
+    definir(Estado::Instalando(r.versao.clone()));
+    let mut setup = std::process::Command::new(&destino).arg("--silencioso").spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
+    let _ = setup.wait();
+    definir(Estado::Instalado(r.versao.clone()));
     Ok(())
 }
 
@@ -138,7 +171,12 @@ pub enum Estado {
     Verificando,
     EmDia,
     Disponivel(Release),
-    Baixando(String),
+    /// Baixando o instalador: bytes recebidos de `total` (0 = tamanho desconhecido).
+    Baixando { versao: String, recebido: u64, total: u64 },
+    /// Instalador rodando (ele fecha e reabre o Taskbar Z).
+    Instalando(String),
+    /// O instalador terminou: a versao nova ja esta na pasta de instalacao.
+    Instalado(String),
     Erro(String),
 }
 
@@ -169,7 +207,7 @@ pub fn verificar_em_fundo(instalar_se_houver: bool) {
         match r {
             Ok(None) => definir(Estado::EmDia),
             Ok(Some(rel)) if instalar_se_houver => {
-                definir(Estado::Baixando(rel.versao.clone()));
+                definir(Estado::Baixando { versao: rel.versao.clone(), recebido: 0, total: rel.tamanho });
                 if let Err(e) = instalar(&rel) {
                     log(&format!("atualizacao: {e}"));
                     definir(Estado::Erro(e));
@@ -193,7 +231,7 @@ pub fn instalar_em_fundo(rel: Release) {
     if OCUPADO.swap(true, Ordering::SeqCst) {
         return;
     }
-    definir(Estado::Baixando(rel.versao.clone()));
+    definir(Estado::Baixando { versao: rel.versao.clone(), recebido: 0, total: rel.tamanho });
     std::thread::spawn(move || {
         if let Err(e) = instalar(&rel) {
             log(&format!("atualizacao: {e}"));

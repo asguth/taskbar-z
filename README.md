@@ -106,7 +106,7 @@ Measured on version 0.2.0-beta with 3 monitors (2560×1080 + 1366×768 + 900×14
 
 ## Installation
 
-1. Download **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (always the latest version; each [release](https://github.com/asguth/taskbar-z/releases/latest) also has it as `TaskbarZ-Setup-<version>.exe`, with its `.sha256`).
+1. Download **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (always the latest version, also on the [releases page](https://github.com/asguth/taskbar-z/releases/latest)).
 2. Run it. It installs per user (no administrator needed) to `%LocalAppData%\Programs\TaskbarZ`, adds a Start menu shortcut and starts with Windows.
 3. Taskbar Z opens with a short tutorial. You can skip it.
 4. Optional: get [Arke](https://github.com/Koimsurai/Arke) for a modern File Explorer.
@@ -153,7 +153,7 @@ English, Português (Brasil) and Español. By default, Taskbar Z follows the Win
 
 ## VirusTotal
 
-Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) automatically by the [release workflow](.github/workflows/release.yml). If any antivirus flags it, the release is held as a draft and never published. Compare the SHA-256 below with the `.sha256` file attached to the release, or with `Get-FileHash TaskbarZ-Setup-<version>.exe` in PowerShell.
+Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) automatically by the [release workflow](.github/workflows/release.yml). If any antivirus flags it, the release is held as a draft and never published. Compare the SHA-256 below (also in the release notes) with `Get-FileHash TaskbarZ-Setup.exe` in PowerShell.
 
 > New, unsigned programs sometimes get generic machine-learning detections (names ending in `!ml`, such as `Wacatac.B!ml`). These are false positives and are reported to the vendor whenever they show up.
 
@@ -195,7 +195,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 Taskbar Z is not code-signed yet. Once it is, Windows releases will be signed using a free code signing certificate provided by the [SignPath Foundation](https://signpath.org), with the certificate issued by [SignPath.io](https://signpath.io).
 
 - Only builds made by the [GitHub Actions release workflow](.github/workflows/release.yml) from a tag in this repository are signed — never a build made on a personal machine. Each release lists the commit it was built from and the SHA-256 of the installer.
-- What gets signed: `TaskbarZ.exe` and the installer `TaskbarZ-Setup-<version>.exe`.
+- What gets signed: `TaskbarZ.exe` and the installer `TaskbarZ-Setup.exe`.
 
 **Team roles**
 

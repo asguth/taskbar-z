@@ -3,8 +3,9 @@
 #   git tag -a v0.3.0-beta -m "notas da versao"  &&  git push origin v0.3.0-beta
 #     -> compila, monta o instalador (crate instalador), confere a versao, cria a
 #        release (notas = mensagem da tag) com o instalador e o SHA-256, marcada como Latest (o
-#        atualizador automatico procura a Latest). Tambem sobe TaskbarZ-Setup.exe (sem a versao no
-#        nome) para o link fixo .../releases/latest/download/TaskbarZ-Setup.exe do README.
+#        atualizador automatico procura a Latest). A release tem um arquivo so, TaskbarZ-Setup.exe
+#        (sem a versao no nome: o link .../releases/latest/download/TaskbarZ-Setup.exe do README
+#        baixa sempre a ultima); o SHA-256 vai nas notas.
 #
 #   Actions -> Release -> Run workflow (manual)
 #     -> so compila e guarda o instalador como artefato da execucao. Nao publica nada.
@@ -63,10 +64,8 @@ jobs:
         run: |
           $arq = "dist/TaskbarZ-Setup-${{ steps.versao.outputs.versao }}.exe"
           $h = (Get-FileHash $arq -Algorithm SHA256).Hash
-          "$h  TaskbarZ-Setup-${{ steps.versao.outputs.versao }}.exe" | Out-File -Encoding ascii "$arq.sha256"
-          # Mesmo arquivo sem a versao no nome, para o link fixo do README.
+          # O arquivo da release, sem a versao no nome (link fixo do README).
           Copy-Item $arq dist/TaskbarZ-Setup.exe
-          "$h  TaskbarZ-Setup.exe" | Out-File -Encoding ascii dist/TaskbarZ-Setup.exe.sha256
           "sha=$h" >> $env:GITHUB_OUTPUT
           Write-Host "SHA-256: $h"
 
@@ -142,7 +141,7 @@ jobs:
           # Notas = mensagem da tag anotada + de onde o instalador veio e o hash.
           git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
           $notas = git tag -l --format='%(contents)' $tag
-          $notas += "`n`n---`n**Built by GitHub Actions** from commit ${{ github.sha }} ([build log](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})).`n`nSHA-256 ``TaskbarZ-Setup-$v.exe``: ``${{ steps.hash.outputs.sha }}``"
+          $notas += "`n`n---`n**Built by GitHub Actions** from commit ${{ github.sha }} ([build log](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})).`n`nSHA-256 ``TaskbarZ-Setup.exe``: ``${{ steps.hash.outputs.sha }}``"
           $vtUrl = "${{ steps.vt.outputs.url }}"
           $acusam = "${{ steps.vt.outputs.acusam }}"
           if ($vtUrl) { $notas += "`n`n**VirusTotal:** [$acusam / ${{ steps.vt.outputs.total }} detections]($vtUrl)" }
@@ -151,13 +150,13 @@ jobs:
           $rascunho = ($acusam -and [int]$acusam -gt 0)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --clobber
+            gh release upload $tag dist/TaskbarZ-Setup.exe --clobber
             if ($rascunho) { gh release edit $tag --notes-file notas.md --draft=true }
             else { gh release edit $tag --notes-file notas.md --draft=false --latest }
           } elseif ($rascunho) {
-            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --title "Taskbar Z $v" --notes-file notas.md --draft
+            gh release create $tag dist/TaskbarZ-Setup.exe --title "Taskbar Z $v" --notes-file notas.md --draft
           } else {
-            gh release create $tag "dist/TaskbarZ-Setup-$v.exe" "dist/TaskbarZ-Setup-$v.exe.sha256" dist/TaskbarZ-Setup.exe dist/TaskbarZ-Setup.exe.sha256 --title "Taskbar Z $v" --notes-file notas.md --latest
+            gh release create $tag dist/TaskbarZ-Setup.exe --title "Taskbar Z $v" --notes-file notas.md --latest
           }
           if ($rascunho) { Write-Warning "Release $tag ficou como RASCUNHO: $acusam antivirus acusaram no VirusTotal."; exit 1 }
 

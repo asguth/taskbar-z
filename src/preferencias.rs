@@ -1185,7 +1185,7 @@ impl Prefs {
         cartao(ui, "Atualizações", |ui| {
             chave(ui, "Atualizar automaticamente", "Procura versões novas no GitHub e instala sozinho", &mut self.cfg.atualizar_automaticamente);
             let estado = atualizacao::estado();
-            let ocupado = matches!(estado, atualizacao::Estado::Verificando | atualizacao::Estado::Baixando(_));
+            let ocupado = matches!(estado, atualizacao::Estado::Verificando | atualizacao::Estado::Baixando { .. } | atualizacao::Estado::Instalando(_) | atualizacao::Estado::Instalado(_));
             linha(ui, "Versão instalada", &format!("Taskbar Z {}", atualizacao::VERSAO), |ui| match &estado {
                 atualizacao::Estado::Disponivel(rel) => {
                     if botao(ui, &trf("Instalar {}", &[&rel.versao]), true).clicked() {
@@ -1205,9 +1205,32 @@ impl Prefs {
                 atualizacao::Estado::Verificando => tr("Verificando…").into(),
                 atualizacao::Estado::EmDia => tr("Você já tem a versão mais recente.").into(),
                 atualizacao::Estado::Disponivel(r) => trf("Versão {} disponível.", &[&r.versao]),
-                atualizacao::Estado::Baixando(v) => trf("Baixando e instalando {}… o Taskbar Z reinicia sozinho.", &[&v]),
+                atualizacao::Estado::Baixando { versao, recebido, total } if *total > 0 => {
+                    let mb = |b: u64| format!("{:.1}", b as f64 / 1_048_576.0);
+                    trf("Baixando {}… {} de {} MB", &[versao, &mb(*recebido), &mb(*total)])
+                }
+                atualizacao::Estado::Baixando { versao, .. } => trf("Baixando {}…", &[versao]),
+                atualizacao::Estado::Instalando(v) => trf("Instalando {}… o Taskbar Z fecha e abre de novo sozinho.", &[&v]),
+                atualizacao::Estado::Instalado(v) => trf("{} instalada. Reabrindo…", &[&v]),
                 atualizacao::Estado::Erro(e) => trf("Não foi possível verificar: {}", &[&e]),
             };
+            // Barra de progresso em pilula (trilho e preenchimento com o mesmo raio).
+            let progresso = match &estado {
+                atualizacao::Estado::Baixando { recebido, total, .. } if *total > 0 => Some((*recebido as f32 / *total as f32).clamp(0.0, 1.0)),
+                atualizacao::Estado::Baixando { .. } => Some(0.0),
+                atualizacao::Estado::Instalando(_) | atualizacao::Estado::Instalado(_) => Some(1.0),
+                _ => None,
+            };
+            if let Some(f) = progresso {
+                ui.add_space(4.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(r, CornerRadius::same(3), Color32::from_white_alpha(28));
+                if f > 0.0 {
+                    let cheio = Rect::from_min_size(r.min, vec2((r.width() * f).max(6.0), r.height()));
+                    p.rect_filled(cheio, CornerRadius::same(3), Color32::from_rgb(0x0A, 0x84, 0xFF));
+                }
+            }
             if !txt.is_empty() {
                 ui.label(RichText::new(txt).size(12.0).color(FRACO));
             }
@@ -1422,6 +1445,15 @@ impl eframe::App for Prefs {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Atualizou: reabre as Preferencias pela versao nova (a nova espera esta sair, por
+        // causa da trava de janela unica).
+        if let atualizacao::Estado::Instalado(_) = atualizacao::estado() {
+            let exe = atualizacao::pasta_instalacao().join("TaskbarZ.exe");
+            if exe.exists() {
+                let _ = std::process::Command::new(&exe).args(["--config", "--reiniciar", &std::process::id().to_string()]).spawn();
+            }
+            std::process::exit(0);
+        }
         let total = ui.max_rect();
         let p = ui.painter().clone();
         // Sem desfoque do Windows atras: ele vira um retangulo que vaza pelos cantos.
