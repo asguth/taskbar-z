@@ -116,14 +116,15 @@ For a fast, modern Task Manager we recommend **[Argus](https://github.com/Ray-le
 
 Taskbar Z is a native Rust app. There's no Electron, no web view and no runtime to load: it draws its own glass with [tiny-skia](https://github.com/linebender/tiny-skia) and lets the Windows compositor (DWM) do the blur. When nothing is moving, it sleeps until Windows sends it a message. Animations run in step with the monitor's refresh rate and stop as soon as they end.
 
-Measured on version 0.3.1 with 3 monitors (2560×1080 + 1366×768 + 900×1440), on 2026-12-15:
+Measured on version 0.3.2 with 3 monitors (2560×1080 + 1366×768 + 900×1440), on 2026-12-15:
 
 | | Usage |
 |---|---|
-| CPU, idle (menu bar + dock on all 3 monitors), 60 s | **~0.05%** of the CPU (0.6% of one core) |
+| CPU, idle (menu bar + dock on all 3 monitors, both on auto-hide), 60 s | **~0.065%** of the CPU (0.8% of one core) |
+| CPU with the mouse resting on the dock | ~0.03% of the CPU |
 | Window animations (Genie, Scale, open from the dock) | **at the monitor's refresh rate** (55–60 fps on 60 Hz), drawn on the GPU at full resolution, ~0.2 ms of work per frame |
-| Memory (private) | **~70 MB**, with the bar and dock on all 3 monitors |
-| Preferences window (only while open) | ~120 MB |
+| Memory (private) | **~150 MB** with window animations on (they keep a picture of recent and minimized windows, ~10 MB each on a large window); ~70 MB with them off |
+| Preferences window (only while open) | ~120 MB, 0.17% CPU |
 | Windows service (optional) | ~2 MB, 0% CPU |
 | Download | 9.6 MB installer (app 9.3 MB) |
 

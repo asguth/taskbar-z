@@ -116,14 +116,15 @@ Para um Gerenciador de Tarefas rápido e moderno, recomendamos o **[Argus](https
 
 O Taskbar Z é um app nativo em Rust. Não tem Electron, navegador embutido nem runtime para carregar: ele desenha o próprio vidro com o [tiny-skia](https://github.com/linebender/tiny-skia) e deixa o desfoque para o compositor do Windows (DWM). Sem nada se mexendo, ele dorme até o Windows mandar alguma mensagem. As animações rodam no ritmo do monitor e param assim que terminam.
 
-Medido na versão 0.3.1 com 3 monitores (2560×1080 + 1366×768 + 900×1440), em 15/12/2026:
+Medido na versão 0.3.2 com 3 monitores (2560×1080 + 1366×768 + 900×1440), em 15/12/2026:
 
 | | Consumo |
 |---|---|
-| CPU parado (barra + dock nos 3 monitores), 60 s | **~0,05%** da CPU (0,6% de um núcleo) |
+| CPU parado (barra + dock nos 3 monitores, os dois em auto-ocultar), 60 s | **~0,065%** da CPU (0,8% de um núcleo) |
+| CPU com o mouse parado na dock | ~0,03% da CPU |
 | Animações de janela (Gênio, Escala, abrir pela dock) | **no ritmo do monitor** (55 a 60 fps em 60 Hz), desenhadas na GPU na resolução real, ~0,2 ms de trabalho por quadro |
-| Memória (privada) | **~70 MB**, com barra e dock nos 3 monitores |
-| Janela de Preferências (só enquanto aberta) | ~120 MB |
+| Memória (privada) | **~150 MB** com as animações de janela ligadas (guardam uma imagem das janelas recentes e minimizadas, ~10 MB cada numa janela grande); ~70 MB com elas desligadas |
+| Janela de Preferências (só enquanto aberta) | ~120 MB, 0,17% de CPU |
 | Serviço do Windows (opcional) | ~2 MB, 0% de CPU |
 | Download | instalador de 9,6 MB (app de 9,3 MB) |
 
