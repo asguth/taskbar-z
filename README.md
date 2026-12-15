@@ -182,6 +182,7 @@ Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) 
 <!-- VT:LINHAS -->
 | Version | Date | SHA-256 | VirusTotal |
 |---|---|---|---|
+| [0.3.0-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.0-beta) | 2026-12-15 | `bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e` | [1 / 69 · View report](https://www.virustotal.com/gui/file/bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e) (APEX ML false positive) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · View report](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (APEX ML false positive) |
 
 ## Building from source
