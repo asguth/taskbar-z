@@ -36,7 +36,7 @@ O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menu
 
 - 🪟 **Barra de menus no topo**, com os menus reais do app em foco, ícones de status e calendário no relógio.
 - 🚀 **Dock embaixo** (ou na esquerda ou na direita), com lupa, miniaturas ao vivo das janelas e fixar arrastando.
-- 🪄 **Animações de janela como no macOS**: a janela minimiza para a dock com o efeito Gênio e volta do mesmo jeito; abrir, maximizar e fechar deslizam, no ritmo do monitor.
+- 🪄 **Animações de janela como no macOS**: a janela minimiza para a dock com o efeito Gênio e volta do mesmo jeito, desenhada com a imagem real dela, na resolução e no ritmo do monitor.
 - 🗂 **Quer um Explorador de Arquivos moderno também?** Use junto o [Arke](https://github.com/Koimsurai/Arke) (veja [abaixo](#explorador-de-arquivos-arke)).
 - 📈 **E um Gerenciador de Tarefas melhor?** Recomendamos o [Argus](https://github.com/Ray-lea/Argus) (veja [abaixo](#gerenciador-de-tarefas-argus)).
 - 🖥 **Feito para vários monitores**: escolha quais telas têm barra e dock, e cada dock com as janelas da própria tela.
@@ -69,13 +69,15 @@ O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menu
   - Separadores pelo clique direito.
 - Menu de contexto: Executar de novo, Executar como administrador, Opções, menu do próprio programa, Manter na Dock e Encerrar.
 - Posição: embaixo, esquerda ou direita. Comportamento: **Fixa** (reserva espaço), **Auto-ocultar** (com atrasos para mostrar e esconder) ou **Sobreposta**. Some sozinha com app em tela cheia.
-- **Animação ao abrir**: Quicar (macOS), Pulsar, Balançar, Piscar, Subir ou Nenhuma.
+- **Animação ao abrir**: Quicar (macOS), Pulsar, Balançar, Piscar, Subir ou Nenhuma (Preferências → Animações).
 
 ### Animações de janela
-Inspiradas no macOS, no ritmo do monitor (Preferências → Dock → Animação das janelas):
+Inspiradas no macOS, desenhadas com a imagem real da janela, na resolução do monitor, com bordas suaves e no ritmo dele (**Preferências → Animações**, com prévia ao vivo de cada opção):
 - **Minimizar**: **Gênio** (a janela entorta e escoa para o ícone da dock, com a imagem real dela) ou **Escala**.
 - **Restaurar pela dock**: o Gênio ao contrário, saindo do ícone.
-- **Abrir, restaurar, maximizar e fechar**: um contorno de vidro sai do ícone, muda de tamanho com uma molinha ou some.
+- **Fechar**: a janela esmaece.
+
+Abrir e maximizar continuam instantâneos: o Windows não deixa outro programa esconder uma janela enquanto anima, então o Taskbar Z nunca desenha por cima de janela aberta.
 
 Ligada, a animação de minimizar/maximizar do Windows fica desligada só na sessão; volta ao escolher Nenhuma ou sair do Taskbar Z.
 
@@ -99,6 +101,7 @@ Para um Gerenciador de Tarefas rápido e moderno, recomendamos o **[Argus](https
 
 ### E mais
 - **Mouse Hider** embutido (desligado por padrão): esconde o cursor parado, com atalho global para esconder na hora.
+- **Desfoque do fundo ajustável**, de nítido a todo borrado (Preferências → Aparência).
 - **Preferências** em janela de vidro com prévia ao vivo: a dock e a barra aparecem enquanto você mexe nos sliders.
 - **Tutorial de primeira abertura**, que dá para rever em Geral.
 - **Backup das personalizações**: cópia automática antes de cada atualização, e exportar e importar.
@@ -113,12 +116,12 @@ Para um Gerenciador de Tarefas rápido e moderno, recomendamos o **[Argus](https
 
 O Taskbar Z é um app nativo em Rust. Não tem Electron, navegador embutido nem runtime para carregar: ele desenha o próprio vidro com o [tiny-skia](https://github.com/linebender/tiny-skia) e deixa o desfoque para o compositor do Windows (DWM). Sem nada se mexendo, ele dorme até o Windows mandar alguma mensagem. As animações rodam no ritmo do monitor e param assim que terminam.
 
-Medido na versão 0.3.0 com 3 monitores (2560×1080 + 1366×768 + 900×1440), em 15/12/2026:
+Medido na versão 0.3.1 com 3 monitores (2560×1080 + 1366×768 + 900×1440), em 15/12/2026:
 
 | | Consumo |
 |---|---|
 | CPU parado (barra + dock nos 3 monitores), 60 s | **~0,05%** da CPU (0,6% de um núcleo) |
-| Animações de janela (Gênio, abrir, maximizar, fechar) | **55 a 65 fps** num monitor de 60 Hz, 0,9 a 3,5 ms de trabalho por quadro |
+| Animações de janela (Gênio, Escala, fechar) | **57 a 60 fps** num monitor de 60 Hz, na resolução real, ~4 ms de trabalho por quadro |
 | Memória (privada) | **~70 MB**, com barra e dock nos 3 monitores |
 | Janela de Preferências (só enquanto aberta) | ~120 MB |
 | Serviço do Windows (opcional) | ~2 MB, 0% de CPU |
@@ -182,7 +185,6 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 <!-- VT:LINHAS -->
 | Versão | Data | SHA-256 | VirusTotal |
 |---|---|---|---|
-| [0.3.0-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.0-beta) | 2026-12-15 | `bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e` | [1 / 69 · Ver relatório](https://www.virustotal.com/gui/file/bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e) (falso positivo de ML do APEX) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · Ver análise](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (falso positivo do APEX) |
 
 ## Compilar
@@ -206,7 +208,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `src/shell` | Barra de menus, dock, menus e miniaturas (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Janela de Preferências (egui) |
 | `src/i18n.rs`, `src/i18n/` | Idiomas (português como fonte + 10 traduções) |
-| `src/shell/efeitos.rs` | Animações de janela (Gênio, Escala, contorno de vidro) |
+| `src/shell/efeitos.rs` | Animações de janela (Gênio, Escala, esmaecer) |
 | `instalador` | Instalador por usuário com atualização automática |
 | `src/atualizacao.rs` | Atualização automática pelas releases do GitHub |
 

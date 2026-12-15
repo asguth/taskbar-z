@@ -36,7 +36,7 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 
 - 🪟 **Menu bar on top**, with the focused app's real menus, status icons and a calendar on the clock.
 - 🚀 **Dock at the bottom** (or on the left or right), with magnification, live window thumbnails and drag-and-drop pinning.
-- 🪄 **macOS-style window animations**: windows minimize into the dock with the Genie effect and come back the same way; opening, maximizing and closing glide, at the monitor's refresh rate.
+- 🪄 **macOS-style window animations**: windows minimize into the dock with the Genie effect and come back the same way, drawn from the window's real image at full resolution and the monitor's refresh rate.
 - 🗂 **Want a modern File Explorer too?** Pair it with [Arke](https://github.com/Koimsurai/Arke) (see [below](#file-explorer-arke)).
 - 📈 **And a better Task Manager?** We recommend [Argus](https://github.com/Ray-lea/Argus) (see [below](#task-manager-argus)).
 - 🖥 **Multi-monitor first**: choose which displays get the bar and the dock, and give each dock its own windows.
@@ -69,13 +69,15 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
   - Add separators from the right-click menu.
 - Context menu: Run Again, Run as Administrator, Options, the program's own menu, Keep in Dock and Quit.
 - Position: bottom, left or right. Behavior: **Fixed** (reserves space), **Auto-hide** (with show/hide delays) or **Overlay**. It hides automatically for full-screen apps.
-- **Launch animations**: Bounce (macOS), Pulse, Shake, Blink, Rise or None.
+- **Launch animations**: Bounce (macOS), Pulse, Shake, Blink, Rise or None (Preferences → Animations).
 
 ### Window animations
-Inspired by macOS, at the monitor's refresh rate (Preferences → Dock → Window animations):
+Inspired by macOS, drawn from the window's real image at full resolution, with smooth edges, at the monitor's refresh rate (**Preferences → Animations**, with a live preview of each option):
 - **Minimize**: **Genie** (the window bends and drains into its dock icon, using the window's real image) or **Scale**.
 - **Restore from the dock**: the Genie in reverse, coming out of the icon.
-- **Open, restore, maximize and close**: a glass outline grows from the icon, springs to the new size or fades away.
+- **Close**: the window fades out.
+
+Opening and maximizing stay instant: Windows doesn't let another program hide a window while it animates, so Taskbar Z never draws over an open window.
 
 While it's on, the Windows minimize/maximize animation is turned off for the session only; it comes back when you pick None or quit Taskbar Z.
 
@@ -99,6 +101,7 @@ For a fast, modern Task Manager we recommend **[Argus](https://github.com/Ray-le
 
 ### And more
 - **Mouse Hider** built in (off by default): hides the idle cursor, with a global shortcut to hide it instantly.
+- **Adjustable background blur**, from sharp to fully blurred (Preferences → Appearance).
 - **Preferences** in a glass window with a live preview: the dock and the menu bar show up while you move the sliders.
 - **First-run tutorial**, which you can replay from General.
 - **Settings backup**: automatic copies before every update, plus export and import.
@@ -113,12 +116,12 @@ For a fast, modern Task Manager we recommend **[Argus](https://github.com/Ray-le
 
 Taskbar Z is a native Rust app. There's no Electron, no web view and no runtime to load: it draws its own glass with [tiny-skia](https://github.com/linebender/tiny-skia) and lets the Windows compositor (DWM) do the blur. When nothing is moving, it sleeps until Windows sends it a message. Animations run in step with the monitor's refresh rate and stop as soon as they end.
 
-Measured on version 0.3.0 with 3 monitors (2560×1080 + 1366×768 + 900×1440), on 2026-12-15:
+Measured on version 0.3.1 with 3 monitors (2560×1080 + 1366×768 + 900×1440), on 2026-12-15:
 
 | | Usage |
 |---|---|
 | CPU, idle (menu bar + dock on all 3 monitors), 60 s | **~0.05%** of the CPU (0.6% of one core) |
-| Window animations (Genie, open, maximize, close) | **55–65 fps** on a 60 Hz monitor, 0.9–3.5 ms of work per frame |
+| Window animations (Genie, Scale, close) | **57–60 fps** on a 60 Hz monitor, at full resolution, ~4 ms of work per frame |
 | Memory (private) | **~70 MB**, with the bar and dock on all 3 monitors |
 | Preferences window (only while open) | ~120 MB |
 | Windows service (optional) | ~2 MB, 0% CPU |
@@ -182,7 +185,6 @@ Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) 
 <!-- VT:LINHAS -->
 | Version | Date | SHA-256 | VirusTotal |
 |---|---|---|---|
-| [0.3.0-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.0-beta) | 2026-12-15 | `bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e` | [1 / 69 · View report](https://www.virustotal.com/gui/file/bf7845014a749f851886adff0da249c1823268e39c89f9d546c8a25ce5fda07e) (APEX ML false positive) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · View report](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (APEX ML false positive) |
 
 ## Building from source
@@ -206,7 +208,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `src/shell` | Menu bar, dock, menus and thumbnails (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Preferences window (egui) |
 | `src/i18n.rs`, `src/i18n/` | Languages (pt-BR source + 10 translations) |
-| `src/shell/efeitos.rs` | Window animations (Genie, Scale, glass outline) |
+| `src/shell/efeitos.rs` | Window animations (Genie, Scale, fade) |
 | `instalador` | Per-user installer with auto-update |
 | `src/atualizacao.rs` | Automatic updates from GitHub releases |
 
