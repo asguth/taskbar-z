@@ -1421,7 +1421,7 @@ dependencies = [
 
 [[package]]
 name = "instalador"
-version = "0.2.6-beta.rc.4"
+version = "0.3.0-beta"
 dependencies = [
  "windows 0.61.3",
  "windows-sys 0.61.2",
@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "taskbar-z"
-version = "0.2.6-beta.rc.4"
+version = "0.3.0-beta"
 dependencies = [
  "eframe",
  "fontdue",
