@@ -93,8 +93,15 @@ fn laco(rx: Receiver<Pedido>, acordar: impl Fn() + Send + Clone + 'static) {
         };
         match pedido {
             Pedido::Atualizar => atualizar(),
-            Pedido::AlternarWifi => alternar_radio(RadioKind::WiFi),
-            Pedido::AlternarBluetooth => alternar_radio(RadioKind::Bluetooth),
+            // Ligou o radio com o menu aberto: ja lista as redes / dispositivos.
+            Pedido::AlternarWifi => {
+                alternar_radio(RadioKind::WiFi);
+                buscar(acordar.clone(), |r| &mut r.buscando_redes, super::sem_fio::redes, |r, v| r.redes = v);
+            }
+            Pedido::AlternarBluetooth => {
+                alternar_radio(RadioKind::Bluetooth);
+                buscar(acordar.clone(), |r| &mut r.buscando_bt, super::sem_fio::bluetooth, |r, v| r.dispositivos = v);
+            }
             Pedido::LerBrilho(mons) => {
                 let v = mons.into_iter().map(|m| (m, ler_brilho(m))).collect();
                 alterar(|r| r.brilho = v);

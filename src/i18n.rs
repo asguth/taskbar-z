@@ -304,11 +304,6 @@ const TABELA: &[(&str, &str, &str)] = &[
     ("Animações", "Animations", "Animaciones"),
     ("Lupa, deslizar do auto-ocultar e entrada dos menus", "Magnification, auto-hide sliding and menu entrance", "Lupa, deslizamiento del ocultar automático y entrada de los menús"),
     // ---- barra
-    ("Mostrar em", "Show on", "Mostrar en"),
-    ("Em \"Escolhidos\", marque os monitores na página Monitores", "With \"Selected\", tick the displays on the Displays page", "Con \"Elegidos\", marca los monitores en la página Monitores"),
-    ("Todos", "All", "Todos"),
-    ("Principal", "Main", "Principal"),
-    ("Escolhidos", "Selected", "Elegidos"),
     ("Comportamento", "Behavior", "Comportamiento"),
     ("Fixa reserva espaço; Sobreposta fica por cima das janelas", "Fixed reserves space; Overlay stays above windows", "Fija reserva espacio; Superpuesta queda encima de las ventanas"),
     ("Fixa", "Fixed", "Fija"),

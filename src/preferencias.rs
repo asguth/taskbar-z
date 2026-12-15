@@ -1336,6 +1336,7 @@ impl Prefs {
         let vis_barra = self.monitores_visiveis(self.cfg.barra.monitores);
         let vis_dock = self.monitores_visiveis(self.cfg.dock.monitores);
         let principal = m.principal;
+        let todos: Vec<String> = self.monitores.iter().map(|m| m.nome.clone()).collect();
         let cfg = &mut self.cfg;
         cartao(ui, &titulo, |ui| {
             ui.label(RichText::new(info).size(12.0).color(FRACO));
@@ -1359,6 +1360,11 @@ impl Prefs {
                     lista.retain(|n| !n.eq_ignore_ascii_case(&nome));
                     if agora {
                         lista.push(nome.clone());
+                    }
+                    // Todos ligados de novo: volta a "Todos", e monitor novo ja ganha barra e dock.
+                    if todos.iter().all(|t| lista.iter().any(|n| n.eq_ignore_ascii_case(t))) {
+                        *modo = Monitores::Todos;
+                        lista.clear();
                     }
                 }
             }

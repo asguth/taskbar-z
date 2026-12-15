@@ -86,7 +86,8 @@ pub fn icones() -> Vec<Icone> {
     // (Bluetooth, remover hardware, Windows Update) aparece como na barra do Windows.
     let mut explorer = 0u32;
     unsafe { GetWindowThreadProcessId(barra_explorer(), &mut explorer) };
-    v.iter().filter(|i| !i.oculto && i.pid != eu && !(i.pid == explorer && i.guid.is_some_and(|g| e_do_sistema(&g)))).cloned().collect()
+    // Sem callback o clique nao chega ao app (os do Explorer ficam: ele trata o clique por conta propria).
+    v.iter().filter(|i| !i.oculto && i.pid != eu && (i.callback != 0 || i.pid == explorer) && !(i.pid == explorer && i.guid.is_some_and(|g| e_do_sistema(&g)))).cloned().collect()
 }
 
 /// GUIDs 7820AE7x-23E3-4229-82C1-E41CB67D5B9C: icones de sistema do Explorer (som, rede,
