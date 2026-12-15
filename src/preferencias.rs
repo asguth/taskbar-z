@@ -1556,7 +1556,7 @@ impl Prefs {
             );
         });
         cartao(ui, "Animação das janelas", |ui| {
-            ui.label(RichText::new(tr("Minimizar e restaurar pela dock como no macOS, com a imagem real da janela; fechar esmaece. Gênio e Escala mudam o minimizar.")).size(11.5).color(FRACO));
+            ui.label(RichText::new(tr("Minimizar, restaurar e abrir apps pela dock como no macOS, com a imagem real da janela. Gênio e Escala mudam o efeito.")).size(11.5).color(FRACO));
             ui.add_space(4.0);
             segmentado(ui, &mut d.efeito_janelas, &[(EfeitoJanela::Genio, "Gênio"), (EfeitoJanela::Escala, "Escala"), (EfeitoJanela::Nenhum, "Nenhuma")]);
         });

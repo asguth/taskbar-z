@@ -442,3 +442,4 @@
 440	O Argus pode tomar o lugar do Gerenciador de Tarefas e abrir com Ctrl+Shift+Esc; aí o item Gerenciador de Tarefas do menu Z também abre ele. O Argus não é feito pela equipe do Taskbar Z.
 441	Quer um gerenciador de tarefas melhor? Na página Argus indicamos o Argus: um projeto independente, de código aberto, rápido e com histórico de uso, que combina com a barra e a dock.
 442	Minimizar e restaurar pela dock como no macOS, com a imagem real da janela; fechar esmaece. Gênio e Escala mudam o minimizar.
+443	Minimizar, restaurar e abrir apps pela dock como no macOS, com a imagem real da janela. Gênio e Escala mudam o efeito.

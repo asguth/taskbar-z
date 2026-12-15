@@ -431,3 +431,4 @@
 440	Argus kann den Task-Manager ersetzen und mit Strg+Umschalt+Esc starten; dann öffnet ihn auch der Eintrag Task-Manager im Z-Menü. Argus stammt nicht vom Taskbar-Z-Team.
 441	Lust auf einen besseren Task-Manager? Auf der Seite Argus empfehlen wir Argus: ein unabhängiges Open-Source-Projekt, schnell, mit Nutzungsverlauf, passend zu Leiste und Dock.
 442	Minimieren und aus dem Dock wiederherstellen wie unter macOS, mit dem echten Fensterbild; Schließen blendet aus. Trichter und Skalieren ändern das Minimieren.
+443	Minimieren, Wiederherstellen und Öffnen von Apps über das Dock wie unter macOS, mit dem echten Fensterbild. Trichter und Skalieren ändern den Effekt.

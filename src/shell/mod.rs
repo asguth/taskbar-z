@@ -5,6 +5,7 @@
 pub mod barra;
 pub mod dock;
 pub mod efeitos;
+pub mod gpu;
 pub mod fundo;
 pub mod menus;
 pub mod popup;
@@ -291,6 +292,7 @@ pub fn rodar() -> i32 {
     let anterior = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log(&format!("crash: {info}"));
+        efeitos::devolver_todas();
         appbar::restaurar_barra_windows();
         mouse_hider::cursor::restaurar();
         anterior(info);
@@ -1545,6 +1547,8 @@ impl App {
                 if it.janelas.is_empty() {
                     enfileirar(Cmd::Abrir(caminho.clone()));
                     self.docks[i].itens[idx].pulo = 1.0;
+                    let d = &self.docks[i];
+                    self.efeitos.lancou(exe, d.rect_icone(idx), d.lado, d.sup.hwnd, d.mon.rect);
                     return;
                 }
                 let fg = janelas::foco();

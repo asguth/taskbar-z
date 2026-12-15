@@ -431,3 +431,4 @@
 440	Argus peut remplacer le Gestionnaire des tâches et s'ouvrir avec Ctrl+Maj+Échap ; l'élément Gestionnaire des tâches du menu Z l'ouvre alors aussi. Argus n'est pas fait par l'équipe de Taskbar Z.
 441	Envie d'un meilleur gestionnaire des tâches ? Sur la page Argus, nous recommandons Argus : un projet indépendant et open source, rapide, avec un historique d'utilisation, assorti à la barre et au dock.
 442	Réduire et restaurer depuis le dock comme sur macOS, avec la vraie image de la fenêtre ; la fermeture s'estompe. Génie et Échelle changent la réduction.
+443	Réduire, restaurer et ouvrir les apps depuis le dock comme sur macOS, avec la vraie image de la fenêtre. Génie et Échelle changent l'effet.

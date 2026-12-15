@@ -75,9 +75,9 @@ Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar
 Inspired by macOS, drawn from the window's real image at full resolution, with smooth edges, at the monitor's refresh rate (**Preferences → Animations**, with a live preview of each option):
 - **Minimize**: **Genie** (the window bends and drains into its dock icon, using the window's real image) or **Scale**.
 - **Restore from the dock**: the Genie in reverse, coming out of the icon.
-- **Close**: the window fades out.
+- **Open from the dock**: the app's first window comes out of its icon.
 
-Opening and maximizing stay instant: Windows doesn't let another program hide a window while it animates, so Taskbar Z never draws over an open window.
+Maximizing and closing stay instant, like Windows does: Taskbar Z never draws over a window that is already open.
 
 While it's on, the Windows minimize/maximize animation is turned off for the session only; it comes back when you pick None or quit Taskbar Z.
 
@@ -121,7 +121,7 @@ Measured on version 0.3.1 with 3 monitors (2560×1080 + 1366×768 + 900×1440), 
 | | Usage |
 |---|---|
 | CPU, idle (menu bar + dock on all 3 monitors), 60 s | **~0.05%** of the CPU (0.6% of one core) |
-| Window animations (Genie, Scale, close) | **57–60 fps** on a 60 Hz monitor, at full resolution, ~4 ms of work per frame |
+| Window animations (Genie, Scale, open from the dock) | **at the monitor's refresh rate** (55–60 fps on 60 Hz), drawn on the GPU at full resolution, ~0.2 ms of work per frame |
 | Memory (private) | **~70 MB**, with the bar and dock on all 3 monitors |
 | Preferences window (only while open) | ~120 MB |
 | Windows service (optional) | ~2 MB, 0% CPU |
@@ -185,7 +185,6 @@ Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) 
 <!-- VT:LINHAS -->
 | Version | Date | SHA-256 | VirusTotal |
 |---|---|---|---|
-| [0.3.1-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.1-beta) | 2026-12-15 | `905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc` | [1 / 69 · View report](https://www.virustotal.com/gui/file/905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc) (APEX ML false positive) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · View report](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (APEX ML false positive) |
 
 ## Building from source
@@ -209,7 +208,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `src/shell` | Menu bar, dock, menus and thumbnails (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Preferences window (egui) |
 | `src/i18n.rs`, `src/i18n/` | Languages (pt-BR source + 10 translations) |
-| `src/shell/efeitos.rs` | Window animations (Genie, Scale, fade) |
+| `src/shell/efeitos.rs`, `src/shell/gpu.rs` | Window animations (Genie, Scale) drawn with Direct3D 11 + DirectComposition |
 | `instalador` | Per-user installer with auto-update |
 | `src/atualizacao.rs` | Automatic updates from GitHub releases |
 

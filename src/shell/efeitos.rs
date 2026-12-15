@@ -1,18 +1,18 @@
 //! Animacoes de janela no estilo do macOS, sempre com a imagem real da janela:
 //! - minimizar: Genio (a janela escoa para o icone da dock) ou Escala;
 //! - restaurar pela dock: o mesmo efeito ao contrario, saindo do icone;
-//! - fechar: a janela encolhe um pouco e some.
+//! - abrir um app pela dock: a primeira janela dele sai do icone.
 //!
-//! O Windows nao deixa esconder a janela de outro app, entao so anima o que ja saiu da tela
-//! (minimizada, fechada) ou o que ainda nao voltou (restaurar pela dock). Nada de fantasma por
-//! cima de janela aberta: abrir e maximizar ficam instantaneos.
+//! O Windows nao deixa esconder a janela de outro app (DWMWA_CLOAK so vale para as proprias),
+//! entao so anima o que ja saiu da tela (minimizada), o que ainda nao voltou (restaurar pela
+//! dock) e a janela nova de um app aberto pela dock, que fica transparente (WS_EX_LAYERED) e
+//! coberta pelo fundo de antes do clique ate a animacao acabar. Maximizar e fechar ficam como
+//! o Windows faz, instantaneos.
 //!
-//! A imagem: uma linha de fundo tira um retrato (PrintWindow) da janela em foco ao trocar de
-//! foco e a cada 2 s, porque quando o aviso de "minimizou" chega ela ja sumiu. O desenho e em
-//! software, na resolucao real do monitor: cada linha da janela com a propria largura e bordas
-//! suavizadas (sem tiras), com mipmaps para encolher sem serrilhar, em varios nucleos, e o
-//! laco do shell entrega um quadro por atualizacao do monitor. Sem retrato, cai para uma
-//! miniatura do DWM encolhendo (Escala).
+//! A imagem: uma linha de fundo tira um retrato (PrintWindow) da janela em foco pouco depois
+//! de ela ganhar o foco, a cada 2 s e logo depois de voltar pela dock, porque quando o aviso de
+//! "minimizou" chega ela ja sumiu. Sem retrato, nao anima (melhor que uma imagem vazia). O
+//! desenho e na GPU (ver gpu.rs): resolucao real, ~0,2 ms por quadro em qualquer tamanho.
 //!
 //! Ligado, a animacao do proprio Windows (SPI_SETANIMATION) fica desligada so nesta sessao,
 //! sem gravar no perfil: volta ao desligar, ao sair do Taskbar Z ou no proximo logon.
@@ -20,52 +20,40 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Storage::Xps::PrintWindow;
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use super::dock::{Dock, Tipo as TipoItem};
+use super::gpu::{Cena, Vertice};
 use super::{Cmd, enfileirar};
 use crate::config::{EfeitoJanela, Lado};
-use crate::win::{janelas, wide};
+use crate::win::janelas;
 
 /// x, y, largura, altura (pixels de tela).
 type R = [f32; 4];
 
-const CLASSE: &str = "TaskbarZ.Efeito";
-/// Retrato mais velho que isso nao serve (a janela pode ter mudado demais).
-const VALIDADE_RETRATO: Duration = Duration::from_secs(6);
 const INTERVALO_RETRATO: Duration = Duration::from_secs(2);
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Tipo {
-    Minimizar,
-    Restaurar,
-    Fechar,
-}
+/// Espera a janela que ganhou foco (ou voltou) se desenhar antes do retrato.
+const ESPERA_RETRATO: Duration = Duration::from_millis(250);
+const MAX_RETRATOS: usize = 16;
 
 // ---------------------------------------------------------------- retrato da janela
 
-struct Nivel {
-    w: usize,
-    h: usize,
-    /// BGRA pre-multiplicado (o formato do UpdateLayeredWindow).
-    px: Vec<u32>,
-}
-
-/// Imagem de uma janela (so a moldura visivel, cantos arredondados) em niveis de mipmap.
+/// Imagem de uma janela (so a moldura visivel, cantos arredondados), BGRA pre-multiplicado.
 pub struct Retrato {
-    niveis: Vec<Nivel>,
+    px: Vec<u32>,
+    w: u32,
+    h: u32,
     /// Onde a moldura visivel estava na tela quando foi tirado.
     r: R,
     quando: Instant,
@@ -100,7 +88,7 @@ fn retratar(h: isize) -> Option<Retrato> {
             return None;
         }
         let velho = SelectObject(dc, bmp);
-        // PW_RENDERFULLCONTENT: pega do DWM (funciona com Chrome, DirectX, UWP).
+        // PW_RENDERFULLCONTENT: pega do DWM (funciona com Chrome/Edge/Brave, DirectX, UWP).
         let ok = PrintWindow(w, dc, 2) != 0;
         let todos = std::slice::from_raw_parts(bits as *const u32, (lw * lh) as usize);
         let (ox, oy) = ((v.left - r.left).max(0) as usize, (v.top - r.top).max(0) as usize);
@@ -118,7 +106,7 @@ fn retratar(h: isize) -> Option<Retrato> {
         }
         let raio = 8.0 * GetDpiForWindow(w).max(96) as f32 / 96.0;
         arredondar(&mut px, vw, vh, if IsZoomed(w) != 0 { 0.0 } else { raio });
-        Some(Retrato { niveis: mipmaps(Nivel { w: vw, h: vh, px }), r: ret(v), quando: Instant::now() })
+        Some(Retrato { px, w: vw as u32, h: vh as u32, r: ret(v), quando: Instant::now() })
     }
 }
 
@@ -144,55 +132,13 @@ fn arredondar(px: &mut [u32], w: usize, h: usize, raio: f32) {
 }
 
 /// Multiplica os 4 canais (pre-multiplicados) por a/256.
-#[inline]
 fn escalar_cor(c: u32, a: u32) -> u32 {
     let rb = ((c & 0x00FF_00FF) * a >> 8) & 0x00FF_00FF;
     let ag = (((c >> 8) & 0x00FF_00FF) * a) & 0xFF00_FF00;
     rb | ag
 }
 
-/// Media 2x2 ate o lado menor ficar abaixo de 32 px.
-fn mipmaps(base: Nivel) -> Vec<Nivel> {
-    let mut v = vec![base];
-    loop {
-        let a = v.last().unwrap();
-        if a.w < 32 || a.h < 32 {
-            break;
-        }
-        let (w, h) = (a.w / 2, a.h / 2);
-        let mut px = Vec::with_capacity(w * h);
-        for y in 0..h {
-            for x in 0..w {
-                let i = 2 * y * a.w + 2 * x;
-                let q = [a.px[i], a.px[i + 1], a.px[i + a.w], a.px[i + a.w + 1]];
-                let canal = |s: u32| (q.iter().map(|c| (c >> s) & 0xFF).sum::<u32>() + 2) / 4;
-                px.push(canal(0) | canal(8) << 8 | canal(16) << 16 | canal(24) << 24);
-            }
-        }
-        v.push(Nivel { w, h, px });
-    }
-    v
-}
-
-/// Bilinear em coordenadas de pixel do nivel.
-#[inline]
-fn amostrar(n: &Nivel, x: f32, y: f32) -> u32 {
-    let x = (x - 0.5).clamp(0.0, (n.w - 1) as f32);
-    let y = (y - 0.5).clamp(0.0, (n.h - 1) as f32);
-    let (x0, y0) = (x as usize, y as usize);
-    let (x1, y1) = ((x0 + 1).min(n.w - 1), (y0 + 1).min(n.h - 1));
-    let (fx, fy) = (((x - x0 as f32) * 256.0) as u32, ((y - y0 as f32) * 256.0) as u32);
-    let mistura = |a: u32, b: u32, f: u32| -> u32 {
-        let rb = (((a & 0x00FF_00FF) * (256 - f) + (b & 0x00FF_00FF) * f) >> 8) & 0x00FF_00FF;
-        let ag = (((a >> 8) & 0x00FF_00FF) * (256 - f) + ((b >> 8) & 0x00FF_00FF) * f) & 0xFF00_FF00;
-        rb | ag
-    };
-    let cima = mistura(n.px[y0 * n.w + x0], n.px[y0 * n.w + x1], fx);
-    let baixo = mistura(n.px[y1 * n.w + x0], n.px[y1 * n.w + x1], fx);
-    mistura(cima, baixo, fy)
-}
-
-/// Linha de fundo que tira os retratos (PrintWindow pode levar dezenas de ms).
+/// Linha de fundo que tira os retratos (PrintWindow leva ~20 ms numa janela grande).
 struct Fotografo {
     pedir: Sender<isize>,
     prontos: Receiver<(isize, Retrato)>,
@@ -203,15 +149,20 @@ impl Fotografo {
         let (pedir, pedidos) = channel::<isize>();
         let (entregar, prontos) = channel();
         std::thread::spawn(move || {
-            while let Ok(mut h) = pedidos.recv() {
-                // Varios pedidos acumulados: so o ultimo importa.
+            while let Ok(h) = pedidos.recv() {
+                // Pedidos acumulados: cada janela uma vez, na ordem.
+                let mut fila = vec![h];
                 while let Ok(prox) = pedidos.try_recv() {
-                    h = prox;
+                    if !fila.contains(&prox) {
+                        fila.push(prox);
+                    }
                 }
-                if let Some(r) = retratar(h)
-                    && entregar.send((h, r)).is_err()
-                {
-                    break;
+                for h in fila {
+                    if let Some(r) = retratar(h)
+                        && entregar.send((h, r)).is_err()
+                    {
+                        return;
+                    }
                 }
             }
         });
@@ -278,249 +229,86 @@ impl Forma {
     }
 }
 
-// ---------------------------------------------------------------- janela de desenho
-
-/// Janela layered do tamanho da area do efeito; cada quadro so manda o retangulo desenhado.
-struct Tela {
-    hwnd: isize,
-    dc: HDC,
-    bmp: HBITMAP,
-    velho: HGDIOBJ,
-    bits: *mut u32,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    /// Ultimo retangulo desenhado (local): e o que precisa ser limpo no proximo quadro.
-    sujo: Option<[i32; 4]>,
-    visivel: bool,
-}
-
-impl Drop for Tela {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.velho);
-            DeleteObject(self.bmp);
-            DeleteDC(self.dc);
-            DestroyWindow(self.hwnd as HWND);
+/// Malha (tira de triangulos) da forma em pixels de tela, 1 px maior de cada lado para a GPU
+/// suavizar a borda.
+fn malha(f: &Forma, lado: Lado, alfa: f32) -> Vec<Vertice> {
+    let comp = f.b1 - f.b0;
+    if comp < 0.5 {
+        return Vec::new();
+    }
+    let linhas = ((comp / 3.0) as usize).clamp(8, 250);
+    let mut v = Vec::with_capacity(2 * (linhas + 3));
+    let bs = std::iter::once(f.b0 - 1.0).chain((0..=linhas).map(|k| f.b0 + comp * k as f32 / linhas as f32)).chain(std::iter::once(f.b1 + 1.0));
+    for b in bs {
+        let vb = (b - f.b0) / comp;
+        let s = vb.clamp(0.0, 1.0);
+        let (a0, a1) = f.trecho(b.clamp(f.b0, f.b1));
+        let e = 1.0 / (a1 - a0).max(0.5);
+        for (a, u) in [(a0 - 1.0, -e), (a1 + 1.0, 1.0 + e)] {
+            let uc = u.clamp(0.0, 1.0);
+            let (pos, uv) = match lado {
+                Lado::Inferior => ([a, b], [uc, s]),
+                Lado::Direita => ([b, a], [s, uc]),
+                Lado::Esquerda => ([-b, a], [1.0 - s, uc]),
+            };
+            v.push(Vertice { pos, uv, borda: [u, vb], alfa });
         }
     }
-}
-
-/// Ponteiro para escrever em pixels disjuntos de varias linhas de execucao.
-#[derive(Clone, Copy)]
-struct Bits(*mut u32);
-unsafe impl Send for Bits {}
-unsafe impl Sync for Bits {}
-
-impl Tela {
-    fn nova(area: [i32; 4], dock: isize) -> Option<Tela> {
-        static UMA: Once = Once::new();
-        UMA.call_once(|| unsafe {
-            let nome = wide(CLASSE);
-            let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: nome.as_ptr(), ..std::mem::zeroed() };
-            RegisterClassW(&wc);
-        });
-        let [x, y, w, h] = area;
-        unsafe {
-            let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-            let jan = CreateWindowExW(ex, wide(CLASSE).as_ptr(), null(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            if jan.is_null() {
-                return None;
-            }
-            // Logo abaixo da dock: a janela entra "atras" do icone, como no macOS.
-            SetWindowPos(jan, if dock != 0 { dock as HWND } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            let mut bi: BITMAPINFO = std::mem::zeroed();
-            bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-            let dc = CreateCompatibleDC(null_mut());
-            let mut bits: *mut c_void = null_mut();
-            let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bmp.is_null() {
-                DeleteDC(dc);
-                DestroyWindow(jan);
-                return None;
-            }
-            let velho = SelectObject(dc, bmp);
-            Some(Tela { hwnd: jan as isize, dc, bmp, velho, bits: bits.cast(), x, y, w, h, sujo: None, visivel: false })
-        }
-    }
-
-    fn limpar(&mut self) {
-        if let Some([x0, y0, x1, y1]) = self.sujo.take() {
-            for y in y0..y1 {
-                let linha = unsafe { std::slice::from_raw_parts_mut(self.bits.add((y * self.w + x0) as usize), (x1 - x0) as usize) };
-                linha.fill(0);
-            }
-        }
-    }
-
-    /// Desenha o retrato com a forma `f` e opacidade `alfa` (0..1).
-    fn desenhar(&mut self, ret: &Retrato, f: &Forma, lado: Lado, alfa: f32) {
-        self.limpar();
-        let vertical = lado != Lado::Inferior;
-        // Linhas (em pixels de tela) perpendiculares a dock que a forma ocupa.
-        let (l0, l1) = match lado {
-            Lado::Esquerda => ((-f.b1).floor() as i32, (-f.b0).ceil() as i32),
-            _ => (f.b0.floor() as i32, f.b1.ceil() as i32),
-        };
-        let (base, lim) = if vertical { (self.x, self.w) } else { (self.y, self.h) };
-        let (l0, l1) = ((l0 - base).max(0), (l1 - base).min(lim));
-        if l1 <= l0 || f.b1 - f.b0 < 0.5 {
-            self.apresentar(None);
-            return;
-        }
-        let base0 = &ret.niveis[0];
-        let (comp_a, comp_b) = if vertical { (base0.h as f32, base0.w as f32) } else { (base0.w as f32, base0.h as f32) };
-        let bits = Bits(self.bits);
-        let (tw, th, tx, ty) = (self.w, self.h, self.x, self.y);
-        let a256 = alfa.clamp(0.0, 1.0) * 256.0;
-        // Uma faixa de linhas por nucleo (ate 8); cada uma devolve o retangulo que pintou.
-        let nucleos = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) as i32;
-        let por = ((l1 - l0) + nucleos - 1) / nucleos;
-        let caixas: Vec<Option<[i32; 4]>> = std::thread::scope(|s| {
-            let tarefas: Vec<_> = (0..nucleos)
-                .map(|k| {
-                    let (i0, i1) = (l0 + k * por, (l0 + (k + 1) * por).min(l1));
-                    s.spawn(move || {
-                        let bits = bits;
-                        let mut caixa: Option<[i32; 4]> = None;
-                        for li in i0..i1 {
-                            let centro = (li + base) as f32 + 0.5;
-                            let b = if lado == Lado::Esquerda { -centro } else { centro };
-                            // Cobertura da linha nas bordas de cima/baixo da forma.
-                            let cob_b = ((b + 0.5).min(f.b1) - (b - 0.5).max(f.b0)).clamp(0.0, 1.0);
-                            if cob_b <= 0.0 {
-                                continue;
-                            }
-                            let s_ = ((b - f.b0) / (f.b1 - f.b0)).clamp(0.0, 1.0);
-                            let (a0, a1) = f.trecho(b);
-                            if a1 - a0 < 0.25 {
-                                continue;
-                            }
-                            // Mipmap pelo quanto a janela encolheu nesta linha.
-                            let k = ((a1 - a0) / comp_a).min((f.b1 - f.b0) / comp_b).max(1e-4);
-                            let nivel = ((1.0 / k).log2().floor().max(0.0) as usize).min(ret.niveis.len() - 1);
-                            let n = &ret.niveis[nivel];
-                            let (fa, fb) = if vertical { (n.h as f32, n.w as f32) } else { (n.w as f32, n.h as f32) };
-                            let fonte_b = match lado {
-                                Lado::Esquerda => (1.0 - s_) * fb,
-                                _ => s_ * fb,
-                            };
-                            let lim_a = if vertical { th } else { tw };
-                            let base_a = if vertical { ty } else { tx };
-                            let p0 = ((a0.floor() as i32) - base_a).max(0);
-                            let p1 = ((a1.ceil() as i32) - base_a).min(lim_a);
-                            for p in p0..p1 {
-                                let pa = (p + base_a) as f32;
-                                let cob = ((pa + 1.0).min(a1) - pa.max(a0)).clamp(0.0, 1.0) * cob_b;
-                                if cob <= 0.0 {
-                                    continue;
-                                }
-                                let u = ((pa + 0.5 - a0) / (a1 - a0)).clamp(0.0, 1.0) * fa;
-                                let c = if vertical { amostrar(n, fonte_b, u) } else { amostrar(n, u, fonte_b) };
-                                let c = escalar_cor(c, ((cob * a256) as u32).min(256));
-                                let (x, y) = if vertical { (li, p) } else { (p, li) };
-                                unsafe { *bits.0.add((y * tw + x) as usize) = c };
-                                let cx = caixa.get_or_insert([x, y, x + 1, y + 1]);
-                                cx[0] = cx[0].min(x);
-                                cx[1] = cx[1].min(y);
-                                cx[2] = cx[2].max(x + 1);
-                                cx[3] = cx[3].max(y + 1);
-                            }
-                        }
-                        caixa
-                    })
-                })
-                .collect();
-            tarefas.into_iter().map(|t| t.join().unwrap_or(None)).collect()
-        });
-        let caixa = caixas.into_iter().flatten().reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
-        self.sujo = caixa;
-        self.apresentar(caixa);
-    }
-
-    /// So muda a opacidade do que ja foi mandado (sem reenviar a imagem: quase de graca).
-    fn esmaecer(&mut self, alfa: f32) {
-        let mistura = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (alfa.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe { UpdateLayeredWindow(self.hwnd as HWND, null_mut(), null(), null(), null_mut(), null(), 0, &mistura, ULW_ALPHA) };
-    }
-
-    /// Manda so o retangulo desenhado para a tela (o resto da janela fica fora).
-    fn apresentar(&mut self, caixa: Option<[i32; 4]>) {
-        let Some([x0, y0, x1, y1]) = caixa else {
-            if self.visivel {
-                unsafe { ShowWindow(self.hwnd as HWND, SW_HIDE) };
-                self.visivel = false;
-            }
-            return;
-        };
-        let pos = POINT { x: self.x + x0, y: self.y + y0 };
-        let tam = SIZE { cx: x1 - x0, cy: y1 - y0 };
-        let origem = POINT { x: x0, y: y0 };
-        let mistura = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe {
-            UpdateLayeredWindow(self.hwnd as HWND, null_mut(), &pos, &tam, self.dc, &origem, 0, &mistura, ULW_ALPHA);
-            if !self.visivel {
-                ShowWindow(self.hwnd as HWND, SW_SHOWNOACTIVATE);
-                self.visivel = true;
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------- miniatura (sem retrato)
-
-/// Plano B sem retrato: uma miniatura do DWM encolhendo ate o icone (Escala).
-struct Miniatura {
-    hwnd: isize,
-    thumb: isize,
-    x: f32,
-    y: f32,
-}
-
-impl Drop for Miniatura {
-    fn drop(&mut self) {
-        unsafe {
-            DwmUnregisterThumbnail(self.thumb);
-            DestroyWindow(self.hwnd as HWND);
-        }
-    }
-}
-
-/// Cor que a janela da miniatura deixa transparente.
-const CHAVE: u32 = 0x00FF_00FF;
-
-fn miniatura(h: isize, area: [i32; 4], dock: isize) -> Option<Miniatura> {
-    static UMA: Once = Once::new();
-    UMA.call_once(|| unsafe {
-        let nome = wide("TaskbarZ.EfeitoMiniatura");
-        let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: GetModuleHandleW(null()), lpszClassName: nome.as_ptr(), hbrBackground: CreateSolidBrush(CHAVE), ..std::mem::zeroed() };
-        RegisterClassW(&wc);
-    });
-    let [x, y, w, hh] = area;
-    unsafe {
-        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-        let jan = CreateWindowExW(ex, wide("TaskbarZ.EfeitoMiniatura").as_ptr(), null(), WS_POPUP, x, y, w, hh, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-        if jan.is_null() {
-            return None;
-        }
-        SetLayeredWindowAttributes(jan, CHAVE, 0, LWA_COLORKEY);
-        let mut t: isize = 0;
-        if DwmRegisterThumbnail(jan, h as HWND, &mut t) != 0 {
-            DestroyWindow(jan);
-            return None;
-        }
-        SetWindowPos(jan, if dock != 0 { dock as HWND } else { HWND_TOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        UpdateWindow(jan);
-        Some(Miniatura { hwnd: jan as isize, thumb: t, x: x as f32, y: y as f32 })
-    }
+    v
 }
 
 // ---------------------------------------------------------------- animacoes
 
-enum Camada {
-    Retrato(Arc<Retrato>, Tela),
-    Miniatura(Miniatura),
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tipo {
+    Minimizar,
+    Restaurar,
+    /// App aberto pela dock: sai do icone (a janela fica transparente ate o fim).
+    Abrir,
+}
+
+/// Janelas que deixamos transparentes para animar a abertura (devolvidas no fim, ao sair e
+/// num crash: ver `devolver_todas`). (janela, se fomos nos que pusemos WS_EX_LAYERED).
+static ESCONDIDAS: std::sync::Mutex<Vec<(isize, bool, Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// Deixa a janela 100% transparente. false = nao da (ela ja usa transparencia propria).
+fn esconder(h: isize) -> bool {
+    unsafe {
+        let ex = GetWindowLongPtrW(h as HWND, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_LAYERED != 0 {
+            return false;
+        }
+        // Marca antes: mudar o estilo espera o app responder (no comeco ele demora).
+        if let Ok(mut v) = ESCONDIDAS.lock() {
+            v.push((h, true, Instant::now()));
+        }
+        SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as isize);
+        SetLayeredWindowAttributes(h as HWND, 0, 0, LWA_ALPHA);
+    }
+    true
+}
+
+/// Devolve a janela como estava (e tira a cobertura, se houver).
+fn mostrar(h: isize) {
+    descobrir(h);
+    let Ok(mut v) = ESCONDIDAS.lock() else { return };
+    let Some(i) = v.iter().position(|e| e.0 == h) else { return };
+    let (_, pusemos, _) = v.remove(i);
+    unsafe {
+        SetLayeredWindowAttributes(h as HWND, 0, 255, LWA_ALPHA);
+        if pusemos {
+            let ex = GetWindowLongPtrW(h as HWND, GWL_EXSTYLE) as u32;
+            SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, (ex & !WS_EX_LAYERED) as isize);
+        }
+    }
+}
+
+/// Saida ou crash do shell: nenhuma janela fica invisivel.
+pub fn devolver_todas() {
+    let lista: Vec<isize> = ESCONDIDAS.lock().map(|v| v.iter().map(|e| e.0).collect()).unwrap_or_default();
+    for h in lista {
+        mostrar(h);
+    }
 }
 
 struct Anim {
@@ -533,7 +321,7 @@ struct Anim {
     genio: bool,
     inicio: Instant,
     dur: f32,
-    camada: Camada,
+    cena: Cena,
     ativada: bool,
     quadros: u32,
     custo: f32,
@@ -541,39 +329,12 @@ struct Anim {
 
 impl Anim {
     fn desenhar(&mut self, t: f32) {
-        // Restaurar = minimizar de tras para frente.
-        let p = if self.tipo == Tipo::Restaurar { 1.0 - t } else { t };
-        match &mut self.camada {
-            Camada::Retrato(ret, tela) => match self.tipo {
-                // Fechar: desenha uma vez e depois so esmaece (janela maximizada redesenhada
-                // todo quadro custava 22 ms).
-                Tipo::Fechar => {
-                    if !tela.visivel {
-                        tela.desenhar(ret, &Forma::nova(self.de, self.de, Lado::Inferior, 0.0, false), Lado::Inferior, 1.0);
-                    }
-                    tela.esmaecer(1.0 - suave(t));
-                }
-                _ => {
-                    // Some no fim, ja dentro do icone.
-                    let alfa = 1.0 - ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 0.6;
-                    tela.desenhar(ret, &Forma::nova(self.de, self.para, self.lado, p, self.genio), self.lado, alfa);
-                }
-            },
-            Camada::Miniatura(m) => {
-                let k = suave(p);
-                let r: R = std::array::from_fn(|i| lerp(self.de[i], self.para[i], k));
-                let destino = RECT { left: (r[0] - m.x) as i32, top: (r[1] - m.y) as i32, right: (r[0] + r[2] - m.x) as i32, bottom: (r[1] + r[3] - m.y) as i32 };
-                let props = DWM_THUMBNAIL_PROPERTIES {
-                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
-                    rcDestination: destino,
-                    rcSource: RECT { left: 0, top: 0, right: 0, bottom: 0 },
-                    opacity: (255.0 * (1.0 - ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 0.6)) as u8,
-                    fVisible: 1,
-                    fSourceClientAreaOnly: 0,
-                };
-                unsafe { DwmUpdateThumbnailProperties(m.thumb, &props) };
-            }
-        }
+        // Restaurar e abrir = minimizar de tras para frente.
+        let p = if self.tipo == Tipo::Minimizar { t } else { 1.0 - t };
+        // Some no fim, ja dentro do icone.
+        let alfa = 1.0 - ((p - 0.85) / 0.15).clamp(0.0, 1.0) * 0.6;
+        let m = malha(&Forma::nova(self.de, self.para, self.lado, p, self.genio), self.lado, alfa);
+        self.cena.desenhar(&m);
     }
 }
 
@@ -581,10 +342,181 @@ thread_local! {
     static EVENTOS: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Ate quando uma janela nova pode ser a do app aberto pela dock.
+static ABERTURA_ATE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+
+fn abertura(ate: Option<Instant>) {
+    if let Ok(mut a) = ABERTURA_ATE.lock() {
+        if a.is_none() && ate.is_none() {
+            return;
+        }
+        *a = ate;
+    }
+    if ate.is_none()
+        && let Ok(mut f) = FUNDO.lock()
+    {
+        *f = None;
+    }
+}
+
 unsafe extern "system" fn gancho(_: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj: i32, filho: i32, _: u32, _: u32) {
     if obj == OBJID_WINDOW && filho == CHILDID_SELF as i32 && !hwnd.is_null() {
         EVENTOS.with(|e| e.borrow_mut().push((ev, hwnd as isize)));
     }
+}
+
+/// Na linha "vigia": janela nova logo depois de abrir um app pela dock some ja no aviso, antes
+/// do proximo quadro do DWM. A linha so faz isso, sempre livre (o laco do shell espera o
+/// monitor durante animacoes e deixava a janela piscar 1 quadro). Se nao for a do app,
+/// `eventos` devolve logo em seguida.
+unsafe extern "system" fn gancho_vigia(_: HWINEVENTHOOK, _: u32, hwnd: HWND, obj: i32, filho: i32, _: u32, _: u32) {
+    if obj == OBJID_WINDOW
+        && filho == CHILDID_SELF as i32
+        && !hwnd.is_null()
+        && ABERTURA_ATE.lock().is_ok_and(|a| a.is_some_and(|t| Instant::now() < t))
+        && janela_principal(hwnd as isize)
+    {
+        // Primeiro a cobertura (instantanea, e nossa); depois o pedido ao app (pode demorar).
+        cobrir(hwnd as isize);
+        esconder(hwnd as isize);
+    }
+}
+
+/// A tela do monitor da dock no instante do clique: cobre a janela nova enquanto o app nao
+/// responde ao pedido de ficar transparente (o Windows espera o app, e no comeco ele demora;
+/// a cobertura e nossa e aparece na hora).
+struct Fundo {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    px: Vec<u32>,
+    dock: isize,
+}
+
+static FUNDO: std::sync::Mutex<Option<Fundo>> = std::sync::Mutex::new(None);
+/// (janela do app, cobertura) — as coberturas sao da linha vigia.
+static COBERTAS: std::sync::Mutex<Vec<(isize, isize)>> = std::sync::Mutex::new(Vec::new());
+static VIGIA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const WM_DESCOBRIR: u32 = WM_APP + 0x31;
+
+fn fotografar_tela(m: RECT, dock: isize) -> Option<Fundo> {
+    let (w, h) = (m.right - m.left, m.bottom - m.top);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    unsafe {
+        let tela = GetDC(null_mut());
+        let dc = CreateCompatibleDC(tela);
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+        let mut bits: *mut c_void = null_mut();
+        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        let mut fundo = None;
+        if !bmp.is_null() {
+            let velho = SelectObject(dc, bmp);
+            if BitBlt(dc, 0, 0, w, h, tela, m.left, m.top, SRCCOPY | CAPTUREBLT) != 0 {
+                let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).iter().map(|c| c | 0xFF00_0000).collect();
+                fundo = Some(Fundo { x: m.left, y: m.top, w, h, px, dock });
+            }
+            SelectObject(dc, velho);
+            DeleteObject(bmp);
+        }
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), tela);
+        fundo
+    }
+}
+
+/// Na linha vigia: poe por cima da janela `h` o pedaco da tela de antes do clique.
+fn cobrir(h: isize) {
+    let Ok(guarda) = FUNDO.lock() else { return };
+    let Some(f) = guarda.as_ref() else { return };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe { GetWindowRect(h as HWND, &mut r) };
+    let (x0, y0) = (r.left.max(f.x), r.top.max(f.y));
+    let (x1, y1) = (r.right.min(f.x + f.w), r.bottom.min(f.y + f.h));
+    let (w, hh) = (x1 - x0, y1 - y0);
+    if w <= 0 || hh <= 0 {
+        return;
+    }
+    static CLASSE: std::sync::Once = std::sync::Once::new();
+    CLASSE.call_once(|| unsafe {
+        let nome = crate::win::wide("TaskbarZ.Cobertura");
+        let wc = WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()), lpszClassName: nome.as_ptr(), ..std::mem::zeroed() };
+        RegisterClassW(&wc);
+    });
+    unsafe {
+        let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+        let jan = CreateWindowExW(ex, crate::win::wide("TaskbarZ.Cobertura").as_ptr(), std::ptr::null(), WS_POPUP, x0, y0, w, hh, null_mut(), null_mut(), windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()), std::ptr::null());
+        if jan.is_null() {
+            return;
+        }
+        let dc = CreateCompatibleDC(null_mut());
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -hh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+        let mut bits: *mut c_void = null_mut();
+        let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if !bmp.is_null() {
+            let velho = SelectObject(dc, bmp);
+            let destino = std::slice::from_raw_parts_mut(bits as *mut u32, (w * hh) as usize);
+            for y in 0..hh {
+                let o = ((y0 - f.y + y) * f.w + (x0 - f.x)) as usize;
+                destino[(y * w) as usize..((y + 1) * w) as usize].copy_from_slice(&f.px[o..o + w as usize]);
+            }
+            let pos = POINT { x: x0, y: y0 };
+            let tam = SIZE { cx: w, cy: hh };
+            let origem = POINT { x: 0, y: 0 };
+            let mistura = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            UpdateLayeredWindow(jan, null_mut(), &pos, &tam, dc, &origem, 0, &mistura, ULW_ALPHA);
+            SelectObject(dc, velho);
+            DeleteObject(bmp);
+        }
+        DeleteDC(dc);
+        // Logo abaixo da dock (a animacao vem por cima, criada depois).
+        let depois = if f.dock != 0 { f.dock as HWND } else { HWND_TOPMOST };
+        SetWindowPos(jan, depois, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        if let Ok(mut c) = COBERTAS.lock() {
+            c.push((h, jan as isize));
+        }
+    }
+}
+
+/// Tira a cobertura da janela `h` (de qualquer linha: quem destroi e a vigia, dona dela).
+fn descobrir(h: isize) {
+    if COBERTAS.lock().is_ok_and(|c| c.iter().any(|e| e.0 == h)) {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW(VIGIA.load(std::sync::atomic::Ordering::SeqCst), WM_DESCOBRIR, h as usize, 0) };
+    }
+}
+
+/// Sobe a linha vigia uma vez (ela vive enquanto o shell viver).
+fn iniciar_vigia() {
+    static UMA: std::sync::Once = std::sync::Once::new();
+    UMA.call_once(|| {
+        std::thread::spawn(|| unsafe {
+            VIGIA.store(windows_sys::Win32::System::Threading::GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
+            SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, null_mut(), Some(gancho_vigia), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if msg.hwnd.is_null() && msg.message == WM_DESCOBRIR {
+                    let alvo = msg.wParam as isize;
+                    let tirar: Vec<isize> = COBERTAS
+                        .lock()
+                        .map(|mut c| {
+                            let (sai, fica): (Vec<_>, Vec<_>) = c.drain(..).partition(|e| e.0 == alvo);
+                            *c = fica;
+                            sai.into_iter().map(|e| e.1).collect()
+                        })
+                        .unwrap_or_default();
+                    for j in tirar {
+                        DestroyWindow(j as HWND);
+                    }
+                    continue;
+                }
+                DispatchMessageW(&msg);
+            }
+        });
+    });
 }
 
 pub struct Efeitos {
@@ -595,10 +527,15 @@ pub struct Efeitos {
     anim_windows: Option<i32>,
     fotografo: Option<Fotografo>,
     retratos: HashMap<isize, Arc<Retrato>>,
-    /// Janela em foco e quando pedimos o ultimo retrato dela.
+    /// Janela em foco e desde quando (ou desde o ultimo retrato dela).
     foco: (isize, Instant),
-    /// Janelas que nos mesmos estamos restaurando.
-    nossas: HashMap<isize, Instant>,
+    /// Retrato pedido para depois: (janela, a partir de quando).
+    pedido: Option<(isize, Instant)>,
+    /// Apps abertos pela dock ha pouco: (exe em minusculas, icone, lado, dock, quando, hora do
+    /// clique em FILETIME para comparar com a criacao do processo).
+    lancados: Vec<(String, R, Lado, isize, Instant, u64)>,
+    /// Janelas novas escondidas esperando o retrato: (janela, icone, lado, dock, desde, ultimo pedido).
+    abrindo: Vec<(isize, R, Lado, isize, Instant, Option<Instant>)>,
 }
 
 impl Drop for Efeitos {
@@ -652,6 +589,46 @@ fn icone_de(docks: &[Dock], h: isize, janela: R) -> Option<(R, Lado, isize)> {
     })
 }
 
+/// Janela principal que acabou de aparecer. Sem exigir titulo: o Chromium (Brave, Chrome,
+/// Edge) mostra a janela antes de dar nome a ela.
+fn janela_principal(h: isize) -> bool {
+    let w = h as HWND;
+    unsafe {
+        if IsWindowVisible(w) == 0 || IsIconic(w) != 0 || !GetWindow(w, GW_OWNER).is_null() {
+            return false;
+        }
+        let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 && ex & WS_EX_APPWINDOW == 0 {
+            return false;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetWindowRect(w, &mut r);
+        r.right - r.left >= 200 && r.bottom - r.top >= 150
+    }
+}
+
+fn agora_filetime() -> u64 {
+    let mut f = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime(&mut f) };
+    (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
+}
+
+/// Quando o processo foi criado (FILETIME, unidades de 100 ns).
+fn processo_criado_em(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() {
+            return None;
+        }
+        let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut c, mut e, mut k, mut u) = (z(), z(), z(), z());
+        let ok = GetProcessTimes(p, &mut c, &mut e, &mut k, &mut u) != 0;
+        CloseHandle(p);
+        ok.then(|| (c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64)
+    }
+}
+
 /// Retangulo inteiro que cobre `a` e `b`, com folga.
 fn area(a: R, b: R) -> [i32; 4] {
     let x0 = a[0].min(b[0]).floor() as i32 - 4;
@@ -661,15 +638,9 @@ fn area(a: R, b: R) -> [i32; 4] {
     [x0, y0, x1 - x0, y1 - y0]
 }
 
-fn janela_rect(h: isize) -> Option<R> {
-    let mut v = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    let ok = unsafe { DwmGetWindowAttribute(h as HWND, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut v).cast(), size_of::<RECT>() as u32) } == 0;
-    ok.then(|| ret(v))
-}
-
 impl Efeitos {
     pub fn novo() -> Efeitos {
-        Efeitos { modo: EfeitoJanela::Nenhum, anims: Vec::new(), ganchos: Vec::new(), anim_windows: None, fotografo: None, retratos: HashMap::new(), foco: (0, Instant::now()), nossas: HashMap::new() }
+        Efeitos { modo: EfeitoJanela::Nenhum, anims: Vec::new(), ganchos: Vec::new(), anim_windows: None, fotografo: None, retratos: HashMap::new(), foco: (0, Instant::now()), pedido: None, lancados: Vec::new(), abrindo: Vec::new() }
     }
 
     pub fn configurar(&mut self, modo: EfeitoJanela) {
@@ -679,13 +650,18 @@ impl Efeitos {
             return;
         }
         if ligar {
-            for (a, b) in [(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY)] {
+            for (a, b) in [(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART), (EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY)] {
                 let g = unsafe { SetWinEventHook(a, b, null_mut(), Some(gancho), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
                 if !g.is_null() {
                     self.ganchos.push(g);
                 }
             }
-            self.fotografo = Some(Fotografo::novo());
+            let f = Fotografo::novo();
+            // Retrato de todas as janelas abertas logo de cara: minimizar qualquer uma ja anima.
+            for j in janelas::listar().iter().filter(|j| !j.minimizada) {
+                let _ = f.pedir.send(j.hwnd);
+            }
+            self.fotografo = Some(f);
             let antes = animacao_windows(None);
             if antes != 0 {
                 animacao_windows(Some(0));
@@ -697,6 +673,8 @@ impl Efeitos {
             }
             self.anims.clear();
             self.retratos.clear();
+            self.abrindo.clear();
+            devolver_todas();
             self.fotografo = None; // a linha de fundo termina sozinha
             EVENTOS.with(|e| e.borrow_mut().clear());
             if let Some(v) = self.anim_windows.take() {
@@ -715,13 +693,49 @@ impl Efeitos {
         if self.modo == EfeitoJanela::Nenhum || unsafe { IsIconic(h as HWND) } == 0 {
             return false;
         }
-        let (Some(d), Some(ret)) = (docks.get(dock), self.retratos.get(&h).cloned()) else { return false };
+        let Some(d) = docks.get(dock) else { return false };
+        let Some(ret) = self.retratos.get(&h).cloned() else {
+            super::log("efeito Restaurar: sem retrato da janela (minimizada antes de o shell abrir), sem animacao");
+            return false;
+        };
         let Some(icone) = d.rect_icone(item) else { return false };
-        let Some(tela) = Tela::nova(area(ret.r, icone), d.sup.hwnd) else { return false };
-        self.nossas.insert(h, Instant::now());
-        let de = ret.r;
-        self.iniciar(Tipo::Restaurar, h, de, icone, d.lado, Camada::Retrato(ret, tela));
+        let Some(cena) = Cena::nova(area(ret.r, icone), &ret.px, ret.w, ret.h, d.sup.hwnd) else { return false };
+        self.iniciar(Tipo::Restaurar, h, ret.r, icone, d.lado, cena);
         true
+    }
+
+    /// O usuario abriu um app pela dock: a primeira janela dele vai sair do icone.
+    pub fn lancou(&mut self, exe: &str, icone: Option<R>, lado: Lado, dock: isize, monitor: RECT) {
+        if self.modo == EfeitoJanela::Nenhum {
+            return;
+        }
+        if let Some(icone) = icone {
+            self.lancados.push((exe.to_lowercase(), icone, lado, dock, Instant::now(), agora_filetime()));
+            iniciar_vigia();
+            if let Ok(mut f) = FUNDO.lock() {
+                *f = fotografar_tela(monitor, dock);
+            }
+            abertura(Some(Instant::now() + Duration::from_secs(6)));
+        }
+    }
+
+    /// Qual app aberto pela dock e o dono da janela nova `h`: mesmo exe, ou processo que nasceu
+    /// depois do clique (atalho, lancador...), ou, por ultimo (app que ja rodava abrindo outra
+    /// janela, como o Arke residente), a primeira janela nova ate 3 s depois do clique.
+    fn casar(&self, h: isize) -> Option<usize> {
+        if self.lancados.is_empty() || !janela_principal(h) {
+            return None;
+        }
+        let exe = janelas::exe_da_janela(h as HWND).to_lowercase();
+        let nasceu = processo_criado_em(janelas::pid(h as HWND));
+        self.lancados
+            .iter()
+            .rposition(|l| (!l.0.is_empty() && l.0 == exe) || nasceu.is_some_and(|n| n + 5_000_000 >= l.5))
+            .or_else(|| self.lancados.iter().rposition(|l| l.4.elapsed() < Duration::from_secs(3)))
+    }
+
+    fn agendar(&mut self, h: isize, espera: Duration) {
+        self.pedido = Some((h, Instant::now() + espera));
     }
 
     /// Um quadro: le os avisos do Windows, pede retratos, comeca e desenha as animacoes.
@@ -730,47 +744,138 @@ impl Efeitos {
             return;
         }
         if let Some(f) = &self.fotografo {
+            let mut novos = Vec::new();
             while let Ok((h, r)) = f.prontos.try_recv() {
+                novos.push(h);
                 self.retratos.insert(h, Arc::new(r));
+            }
+            for h in novos {
+                // Retrato da janela nova escondida: comeca a sair do icone.
+                if let Some(i) = self.abrindo.iter().position(|a| a.0 == h) {
+                    let (_, icone, lado, dock, ..) = self.abrindo.remove(i);
+                    let ret = self.retratos[&h].clone();
+                    match Cena::nova(area(ret.r, icone), &ret.px, ret.w, ret.h, dock) {
+                        Some(cena) => self.iniciar(Tipo::Abrir, h, ret.r, icone, lado, cena),
+                        None => mostrar(h),
+                    }
+                }
             }
         }
         self.eventos(docks);
-        // Retrato novo da janela em foco ao trocar de foco e a cada 2 s.
-        let fg = janelas::foco();
-        if fg != self.foco.0 || self.foco.1.elapsed() >= INTERVALO_RETRATO {
-            self.foco = (fg, Instant::now());
-            if fg != 0
-                && self.anims.is_empty()
-                && janelas::de_app(fg as HWND)
-                && let Some(f) = &self.fotografo
-            {
-                let _ = f.pedir.send(fg);
+        // Janelas que a vigia escondeu: a do app aberto pela dock espera o retrato; as outras
+        // voltam na hora. (Decidido aqui, a cada quadro, para nao depender de quem recebe o
+        // aviso primeiro, a vigia ou esta linha.)
+        let novas: Vec<isize> = ESCONDIDAS.lock().map(|v| v.iter().map(|e| e.0).collect()).unwrap_or_default();
+        for h in novas {
+            if self.abrindo.iter().any(|a| a.0 == h) || self.anims.iter().any(|a| a.hwnd == h) {
+                continue;
+            }
+            match self.casar(h) {
+                Some(i) => {
+                    let (_, icone, lado, dock, ..) = self.lancados.remove(i);
+                    self.abrindo.push((h, icone, lado, dock, Instant::now(), None));
+                }
+                None => mostrar(h),
             }
         }
-        // Guarda os das minimizadas (para restaurar) e os recentes; o resto sai.
-        self.retratos.retain(|&h, r| unsafe { IsWindow(h as HWND) != 0 && (IsIconic(h as HWND) != 0 || r.quando.elapsed() < VALIDADE_RETRATO) });
-        self.nossas.retain(|_, t| t.elapsed().as_secs_f32() < 3.0);
+        if self.lancados.is_empty() {
+            abertura(None);
+        }
+        // Rede de seguranca: nada fica transparente por nossa causa sem estar animando ou
+        // esperando o retrato.
+        let soltas: Vec<isize> = ESCONDIDAS
+            .lock()
+            .map(|v| v.iter().filter(|e| e.2.elapsed() >= Duration::from_millis(300)).map(|e| e.0).collect())
+            .unwrap_or_default();
+        for h in soltas {
+            if !self.abrindo.iter().any(|a| a.0 == h) && !self.anims.iter().any(|a| a.hwnd == h) {
+                mostrar(h);
+            }
+        }
+        // Janela nova escondida: pede o retrato a partir de 150 ms (tempo de ela se desenhar);
+        // se nao vier em 1,5 s, aparece sem animacao.
+        self.lancados.retain(|l| l.4.elapsed() < Duration::from_secs(6));
+        if self.lancados.is_empty() {
+            abertura(None);
+        }
+        let mut i = 0;
+        while i < self.abrindo.len() {
+            let a = &mut self.abrindo[i];
+            if a.4.elapsed() >= Duration::from_millis(1500) {
+                let h = a.0;
+                self.abrindo.remove(i);
+                mostrar(h);
+                super::log("efeito Abrir: sem retrato a tempo, janela aparece sem animacao");
+                continue;
+            }
+            // Tenta a cada 200 ms: recem-aberta, ela pode ainda nao ter se desenhado.
+            if a.4.elapsed() >= Duration::from_millis(150) && a.5.is_none_or(|p| p.elapsed() >= Duration::from_millis(200)) {
+                a.5 = Some(Instant::now());
+                if let Some(f) = &self.fotografo {
+                    let _ = f.pedir.send(a.0);
+                }
+            }
+            i += 1;
+        }
+        // Retrato da janela em foco: pouco depois de ganhar o foco e a cada 2 s.
+        let fg = janelas::foco();
+        if fg != self.foco.0 {
+            // A que perdeu o foco ainda esta na tela: retrato dela agora.
+            let antiga = self.foco.0;
+            if antiga != 0
+                && self.anims.is_empty()
+                && unsafe { IsIconic(antiga as HWND) } == 0
+                && janelas::de_app(antiga as HWND)
+                && let Some(f) = &self.fotografo
+            {
+                let _ = f.pedir.send(antiga);
+            }
+            self.foco = (fg, Instant::now());
+            self.agendar(fg, ESPERA_RETRATO);
+        } else if self.foco.1.elapsed() >= INTERVALO_RETRATO {
+            self.foco.1 = Instant::now();
+            self.agendar(fg, Duration::ZERO);
+        }
+        if let Some((h, quando)) = self.pedido
+            && Instant::now() >= quando
+            && self.anims.is_empty()
+        {
+            self.pedido = None;
+            if h != 0
+                && janelas::de_app(h as HWND)
+                && let Some(f) = &self.fotografo
+            {
+                let _ = f.pedir.send(h);
+            }
+        }
+        // Fica o ultimo retrato de cada janela que ainda existe (um velho e melhor que nenhum).
+        self.retratos.retain(|&h, _| unsafe { IsWindow(h as HWND) != 0 });
+        while self.retratos.len() > MAX_RETRATOS {
+            let Some(velho) = self.retratos.iter().filter(|(h, _)| unsafe { IsIconic(**h as HWND) == 0 }).min_by_key(|(_, r)| r.quando).map(|(h, _)| *h) else { break };
+            self.retratos.remove(&velho);
+        }
 
         let mut i = 0;
         while i < self.anims.len() {
             let a = &mut self.anims[i];
             let t = a.inicio.elapsed().as_secs_f32() / a.dur;
-            if t >= 1.0 && a.tipo == Tipo::Restaurar && !a.ativada {
+            if t >= 1.0 && a.tipo != Tipo::Minimizar && !a.ativada {
                 // Fica um pouco mais por cima enquanto a janela de verdade volta (sem piscar).
-                enfileirar(Cmd::Ativar(a.hwnd));
+                if a.tipo == Tipo::Abrir {
+                    mostrar(a.hwnd);
+                } else {
+                    enfileirar(Cmd::Ativar(a.hwnd));
+                }
                 a.ativada = true;
                 a.desenhar(1.0);
+                let h = a.hwnd;
+                self.foco = (h, Instant::now());
+                self.agendar(h, Duration::from_millis(400));
                 i += 1;
             } else if t >= 1.0 + if a.ativada { 0.12 } else { 0.0 } {
                 let a = self.anims.remove(i);
                 let total = a.inicio.elapsed().as_secs_f32();
-                super::log(&format!(
-                    "efeito {:?} ({}): {:.0} fps, {:.2} ms/quadro",
-                    a.tipo,
-                    if matches!(a.camada, Camada::Retrato(..)) { "retrato" } else { "miniatura" },
-                    a.quadros as f32 / total,
-                    a.custo / a.quadros.max(1) as f32
-                ));
+                super::log(&format!("efeito {:?}: {:.0} fps, {:.2} ms/quadro", a.tipo, a.quadros as f32 / total, a.custo / a.quadros.max(1) as f32));
             } else {
                 let t0 = Instant::now();
                 a.desenhar(t.min(1.0));
@@ -786,45 +891,29 @@ impl Efeitos {
         for (ev, h) in evs {
             match ev {
                 EVENT_SYSTEM_MINIMIZESTART => {
-                    let ret = self.retratos.get(&h).filter(|r| r.quando.elapsed() < VALIDADE_RETRATO).cloned();
-                    let Some(janela) = ret.as_ref().map(|r| r.r).or_else(|| janela_rect(h)) else { continue };
-                    let Some((icone, lado, dock)) = icone_de(docks, h, janela) else { continue };
-                    let camada = ret.and_then(|ret| Tela::nova(area(janela, icone), dock).map(|t| Camada::Retrato(ret, t)));
-                    // Sem retrato: a miniatura do DWM (que segue valendo minimizada) encolhendo.
-                    let camada = camada.or_else(|| miniatura(h, area(janela, icone), dock).map(Camada::Miniatura));
-                    if let Some(c) = camada {
-                        self.iniciar(Tipo::Minimizar, h, janela, icone, lado, c);
+                    // Sem retrato nao anima: melhor instantaneo que uma imagem vazia.
+                    let Some(ret) = self.retratos.get(&h).cloned() else {
+                        super::log("efeito Minimizar: sem retrato da janela, sem animacao");
+                        continue;
+                    };
+                    let Some((icone, lado, dock)) = icone_de(docks, h, ret.r) else { continue };
+                    if let Some(cena) = Cena::nova(area(ret.r, icone), &ret.px, ret.w, ret.h, dock) {
+                        self.iniciar(Tipo::Minimizar, h, ret.r, icone, lado, cena);
                     }
-                }
-                EVENT_SYSTEM_MINIMIZEEND => {
-                    self.nossas.remove(&h);
                 }
                 EVENT_OBJECT_DESTROY => {
-                    // Fechou: o retrato encolhe um pouco e some. So janela que estava em foco
-                    // ha pouco (janelas internas de navegador e afins nunca tem retrato).
-                    let Some(ret) = self.retratos.remove(&h) else { continue };
-                    if ret.quando.elapsed() >= VALIDADE_RETRATO || self.anims.iter().any(|a| a.hwnd == h) {
-                        continue;
-                    }
-                    if let Some(tela) = Tela::nova(area(ret.r, ret.r), 0) {
-                        let r = ret.r;
-                        self.iniciar(Tipo::Fechar, h, r, r, Lado::Inferior, Camada::Retrato(ret, tela));
-                    }
+                    self.retratos.remove(&h);
                 }
                 _ => {}
             }
         }
     }
 
-    fn iniciar(&mut self, tipo: Tipo, h: isize, de: R, para: R, lado: Lado, camada: Camada) {
+    fn iniciar(&mut self, tipo: Tipo, h: isize, de: R, para: R, lado: Lado, cena: Cena) {
         self.anims.retain(|a| a.hwnd != h);
-        let genio = self.modo == EfeitoJanela::Genio && matches!(camada, Camada::Retrato(..));
-        let dur = match tipo {
-            Tipo::Fechar => 0.2,
-            _ if genio => 0.5,
-            _ => 0.32,
-        };
-        self.anims.push(Anim { tipo, hwnd: h, de, para, lado, genio, inicio: Instant::now(), dur, camada, ativada: false, quadros: 0, custo: 0.0 });
+        let genio = self.modo == EfeitoJanela::Genio;
+        let dur = if genio { 0.5 } else { 0.32 };
+        self.anims.push(Anim { tipo, hwnd: h, de, para, lado, genio, inicio: Instant::now(), dur, cena, ativada: false, quadros: 0, custo: 0.0 });
     }
 }
 
@@ -858,17 +947,33 @@ mod testes {
     }
 
     #[test]
-    fn mipmap_e_amostra_mantem_a_cor() {
-        let base = Nivel { w: 64, h: 64, px: vec![0xFF20_4080; 64 * 64] };
-        let v = mipmaps(base);
-        assert!(v.len() >= 2 && v.last().unwrap().w < 32);
-        assert_eq!(amostrar(&v[1], 10.3, 7.8), 0xFF20_4080);
-        assert_eq!(escalar_cor(0xFF20_4080, 256), 0xFF20_4080);
-        assert_eq!(escalar_cor(0xFF20_4080, 128), 0x7F10_2040);
+    fn malha_cobre_a_janela_com_1px_de_folga() {
+        let janela = [300.0, 100.0, 1200.0, 700.0];
+        let m = malha(&Forma::nova(janela, janela, Lado::Inferior, 0.0, true), Lado::Inferior, 1.0);
+        assert!(m.len() % 2 == 0 && m.len() <= 1024);
+        let xs: Vec<f32> = m.iter().map(|v| v.pos[0]).collect();
+        let ys: Vec<f32> = m.iter().map(|v| v.pos[1]).collect();
+        assert_eq!(xs.iter().cloned().fold(f32::MAX, f32::min), 299.0);
+        assert_eq!(xs.iter().cloned().fold(f32::MIN, f32::max), 1501.0);
+        assert_eq!(ys.first(), Some(&99.0));
+        assert_eq!(ys.last(), Some(&801.0));
+        // A imagem vai de ponta a ponta: uv 0..1 nas duas direcoes.
+        assert!(m.iter().all(|v| (0.0..=1.0).contains(&v.uv[0]) && (0.0..=1.0).contains(&v.uv[1])));
+        // Dock na esquerda/direita: a imagem nao espelha (borda direita da janela = direita da imagem).
+        for lado in [Lado::Esquerda, Lado::Direita] {
+            let m = malha(&Forma::nova(janela, [10.0, 500.0, 48.0, 48.0], lado, 0.0, true), lado, 1.0);
+            let direita = m.iter().max_by(|a, b| a.pos[0].total_cmp(&b.pos[0])).unwrap();
+            let esquerda = m.iter().min_by(|a, b| a.pos[0].total_cmp(&b.pos[0])).unwrap();
+            assert!(direita.uv[0] > 0.99 && esquerda.uv[0] < 0.01, "{lado:?}");
+        }
     }
 
     #[test]
-    fn curvas_terminam_no_lugar() {
-        assert!(suave(0.0).abs() < 1e-6 && (suave(1.0) - 1.0).abs() < 1e-6);
+    fn cantos_e_cor() {
+        assert_eq!(escalar_cor(0xFF20_4080, 256), 0xFF20_4080);
+        assert_eq!(escalar_cor(0xFF20_4080, 128), 0x7F10_2040);
+        let mut px = vec![0xFFFF_FFFF; 32 * 32];
+        arredondar(&mut px, 32, 32, 8.0);
+        assert!(px[0] >> 24 < 0x20 && px[16 * 32 + 16] == 0xFFFF_FFFF);
     }
 }

@@ -75,9 +75,9 @@ O Taskbar Z **substitui a barra de tarefas do Windows 11** por uma barra de menu
 Inspiradas no macOS, desenhadas com a imagem real da janela, na resolução do monitor, com bordas suaves e no ritmo dele (**Preferências → Animações**, com prévia ao vivo de cada opção):
 - **Minimizar**: **Gênio** (a janela entorta e escoa para o ícone da dock, com a imagem real dela) ou **Escala**.
 - **Restaurar pela dock**: o Gênio ao contrário, saindo do ícone.
-- **Fechar**: a janela esmaece.
+- **Abrir pela dock**: a primeira janela do app sai do ícone.
 
-Abrir e maximizar continuam instantâneos: o Windows não deixa outro programa esconder uma janela enquanto anima, então o Taskbar Z nunca desenha por cima de janela aberta.
+Maximizar e fechar continuam instantâneos, como o Windows faz: o Taskbar Z nunca desenha por cima de uma janela que já está aberta.
 
 Ligada, a animação de minimizar/maximizar do Windows fica desligada só na sessão; volta ao escolher Nenhuma ou sair do Taskbar Z.
 
@@ -121,7 +121,7 @@ Medido na versão 0.3.1 com 3 monitores (2560×1080 + 1366×768 + 900×1440), em
 | | Consumo |
 |---|---|
 | CPU parado (barra + dock nos 3 monitores), 60 s | **~0,05%** da CPU (0,6% de um núcleo) |
-| Animações de janela (Gênio, Escala, fechar) | **57 a 60 fps** num monitor de 60 Hz, na resolução real, ~4 ms de trabalho por quadro |
+| Animações de janela (Gênio, Escala, abrir pela dock) | **no ritmo do monitor** (55 a 60 fps em 60 Hz), desenhadas na GPU na resolução real, ~0,2 ms de trabalho por quadro |
 | Memória (privada) | **~70 MB**, com barra e dock nos 3 monitores |
 | Janela de Preferências (só enquanto aberta) | ~120 MB |
 | Serviço do Windows (opcional) | ~2 MB, 0% de CPU |
@@ -185,7 +185,6 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 <!-- VT:LINHAS -->
 | Versão | Data | SHA-256 | VirusTotal |
 |---|---|---|---|
-| [0.3.1-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.1-beta) | 2026-12-15 | `905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc` | [1 / 69 · Ver relatório](https://www.virustotal.com/gui/file/905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc) (falso positivo de ML do APEX) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · Ver análise](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (falso positivo do APEX) |
 
 ## Compilar
@@ -209,7 +208,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `src/shell` | Barra de menus, dock, menus e miniaturas (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Janela de Preferências (egui) |
 | `src/i18n.rs`, `src/i18n/` | Idiomas (português como fonte + 10 traduções) |
-| `src/shell/efeitos.rs` | Animações de janela (Gênio, Escala, esmaecer) |
+| `src/shell/efeitos.rs`, `src/shell/gpu.rs` | Animações de janela (Gênio, Escala) desenhadas com Direct3D 11 + DirectComposition |
 | `instalador` | Instalador por usuário com atualização automática |
 | `src/atualizacao.rs` | Atualização automática pelas releases do GitHub |
 
