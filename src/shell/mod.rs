@@ -523,7 +523,8 @@ pub fn estilo(cfg: &Config) -> Estilo {
         tinta: a.tinta,
         forca_tinta: a.forca_tinta,
         destaque: a.destaque,
-        desfoque: a.desfoque,
+        desfoque: a.desfoque && a.forca_desfoque > 0.01,
+        forca_desfoque: if a.desfoque { a.forca_desfoque.clamp(0.0, 1.0) } else { 0.0 },
     }
 }
 
@@ -1098,7 +1099,7 @@ impl App {
             self.medidor = (0, Instant::now(), 0.0);
         }
         self.ultimo_quadro = agora;
-        self.efeitos.passo(&self.docks, &self.janelas, &self.estilo);
+        self.efeitos.passo(&self.docks);
         let p = win::cursor();
         let animar = self.cfg.aparencia.animacoes;
         let passo = if animar { dt / 0.22 } else { 1.0 };

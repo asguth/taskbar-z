@@ -4,7 +4,7 @@ default-members = ["."]
 
 [package]
 name = "taskbar-z"
-version = "0.3.0-beta"
+version = "0.3.1-beta"
 edition = "2024"
 rust-version = "1.88"
 description = "Windows 11 taskbar replacement: Liquid Glass menu bar + dock"
@@ -43,6 +43,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
+    "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",

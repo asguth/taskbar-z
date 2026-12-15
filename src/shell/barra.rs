@@ -368,7 +368,7 @@ impl Barra {
             pintar_icone(&mut self.sup.pix, p, visual, d, e, cor, g, cx, cy, s, pose);
         }
 
-        let desfoque = e.desfoque;
+        let desfoque = e.forca_desfoque;
         let forma = (fundo.left() as i32, fundo.top() as i32, fundo.width() as i32, fundo.height() as i32, raio as i32);
         self.sup.definir_desfoque(desfoque, &[forma]);
         self.sup.apresentar();

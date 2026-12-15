@@ -94,7 +94,7 @@ pub struct Dock {
 
 /// Pose do icone durante a animacao de abrir: (desvio ao longo da dock, altura extra, escala,
 /// opacidade). `t` vai de 1 (acabou de abrir) a 0.
-fn animacao_abrir(a: config::AnimacaoAbrir, t: f32, base: f32) -> (f32, f32, f32, f32) {
+pub(crate) fn animacao_abrir(a: config::AnimacaoAbrir, t: f32, base: f32) -> (f32, f32, f32, f32) {
     use config::AnimacaoAbrir::*;
     use std::f32::consts::PI;
     if t <= 0.0 {
@@ -345,7 +345,7 @@ impl Dock {
             self.rotulo(&it.nome.clone(), iu + tam / 2.0, painel_v.0 + pad + tam + 10.0 * s, e);
         }
 
-        let desfoque = e.desfoque;
+        let desfoque = e.forca_desfoque;
         let forma = (painel.left() as i32, painel.top() as i32, painel.width() as i32, painel.height() as i32, raio as i32);
         self.sup.definir_desfoque(desfoque, &[forma]);
         self.sup.apresentar();

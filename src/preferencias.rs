@@ -22,6 +22,7 @@ enum Pagina {
     Barra,
     Dock,
     Fixados,
+    Animacoes,
     Monitores,
     MouseHider,
     Explorer,
@@ -45,13 +46,14 @@ const ARGUS_SVG: &str = include_str!("../assets/argus/argus.svg");
 /// Azul do Argus.
 const ARGUS_COR: [u8; 3] = [0x4C, 0xC2, 0xFF];
 
-const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 10] = [
+const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 11] = [
     (Pagina::Geral, "Geral", "gear-six", [0x8E, 0x8E, 0x93]),
     (Pagina::Aparencia, "Aparência", "palette", [0x0A, 0x84, 0xFF]),
     (Pagina::Monitores, "Monitores", "monitor", [0x7D, 0x4C, 0xFF]),
     (Pagina::Barra, "Barra de Menus", "list", [0x5E, 0x5C, 0xE6]),
     (Pagina::Dock, "Dock", "squares-four", [0x30, 0xB0, 0xC7]),
     (Pagina::Fixados, "Apps Fixados", "push-pin", [0xFF, 0x9F, 0x0A]),
+    (Pagina::Animacoes, "Animações", "play", [0xFF, 0x37, 0x5F]),
     (Pagina::MouseHider, "Mouse Hider", "cursor", [0x0E, 0x7C, 0x70]),
     (Pagina::Explorer, "Arke", "folder-simple", ARKE_COR),
     (Pagina::Argus, "Argus", "pulse", ARGUS_COR),
@@ -96,6 +98,8 @@ struct Prefs {
     arte_arke: Option<TextureHandle>,
     /// Logo do Argus ja rasterizado.
     arte_argus: Option<TextureHandle>,
+    /// Janelinha da previa das animacoes.
+    arte_janela: Option<TextureHandle>,
 }
 
 /// Estado de uma lista arrastavel.
@@ -152,6 +156,7 @@ pub fn rodar() -> i32 {
                 && let RawWindowHandle::Win32(w) = h.as_raw()
             {
                 vidro_da_janela(w.hwnd.get());
+                sem_moldura_classica(w.hwnd.get());
                 HWND_PREFS.store(w.hwnd.get(), std::sync::atomic::Ordering::SeqCst);
             }
             preparar(&cc.egui_ctx);
@@ -190,6 +195,7 @@ pub fn rodar() -> i32 {
                 lista_fixados: ListaArrastavel::default(),
                 arte_arke: None,
                 arte_argus: None,
+                arte_janela: None,
             }))
         }),
     );
@@ -211,6 +217,26 @@ fn vidro_da_janela(hwnd: isize) {
         let sem_cor: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         DwmSetWindowAttribute(hwnd as _, DWMWA_BORDER_COLOR as u32, (&raw const sem_cor).cast(), 4);
     }
+}
+
+/// Abrir um dialogo (Adicionar app...) ou trocar de foco fazia o Windows pintar por alguns ms
+/// a moldura classica (barra de titulo com botoes e borda branca) por cima da janela sem
+/// moldura. Aqui o Windows nunca pinta a area nao-cliente.
+fn sem_moldura_classica(hwnd: isize) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCPAINT};
+    unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+        unsafe {
+            match m {
+                // lParam -1: muda o estado de ativa sem redesenhar a moldura.
+                WM_NCACTIVATE => DefSubclassProc(h, m, w, -1),
+                WM_NCPAINT => 0,
+                _ => DefSubclassProc(h, m, w, l),
+            }
+        }
+    }
+    unsafe { SetWindowSubclass(hwnd as HWND, Some(proc), 1, 0) };
 }
 
 /// Cantos de 16 px (x escala) recortando a propria janela: o blur e o conteudo ficam
@@ -1031,7 +1057,13 @@ impl Prefs {
         });
         let a = &mut self.cfg.aparencia;
         cartao(ui, "Liquid Glass", |ui| {
-            chave(ui, "Desfoque do fundo", "Desfoque real do Windows atrás do vidro (DWM)", &mut a.desfoque);
+            // Liga/desliga junto com o slider: 0 desliga o desfoque.
+            let mut forca = if a.desfoque { a.forca_desfoque } else { 0.0 };
+            deslizante(ui, "Desfoque do fundo", &mut forca, 0.0..=1.0, "", 2);
+            a.desfoque = forca > 0.01;
+            if a.desfoque {
+                a.forca_desfoque = forca;
+            }
             deslizante(ui, "Transparência do vidro", &mut a.transparencia, 0.0..=1.0, "", 2);
             deslizante(ui, "Brilho da borda", &mut a.brilho_borda, 0.0..=1.0, "", 2);
             linha(ui, "Matiz do vidro", "Cor misturada ao vidro", |ui| {
@@ -1178,27 +1210,6 @@ impl Prefs {
             chave(ui, "Título das janelas nas miniaturas", "Nome da janela em cima de cada miniatura ao vivo", &mut d.titulos_previa);
             chave(ui, "Travar arrasto dos ícones", "", &mut d.travar_icones);
             chave(ui, "Clicar no app ativo minimiza", "", &mut d.clique_minimiza);
-        });
-        cartao(ui, "Animação ao abrir", |ui| {
-            ui.label(RichText::new(tr("Como o ícone reage quando o app abre")).size(11.5).color(FRACO));
-            ui.add_space(4.0);
-            segmentado(
-                ui,
-                &mut d.animacao_abrir,
-                &[
-                    (AnimacaoAbrir::Quicar, "Quicar"),
-                    (AnimacaoAbrir::Pulsar, "Pulsar"),
-                    (AnimacaoAbrir::Balancar, "Balançar"),
-                    (AnimacaoAbrir::Piscar, "Piscar"),
-                    (AnimacaoAbrir::Subir, "Subir"),
-                    (AnimacaoAbrir::Nenhuma, "Nenhuma"),
-                ],
-            );
-        });
-        cartao(ui, "Animação das janelas", |ui| {
-            ui.label(RichText::new(tr("Abrir, minimizar, restaurar, maximizar e fechar como no macOS. Gênio e Escala mudam o minimizar.")).size(11.5).color(FRACO));
-            ui.add_space(4.0);
-            segmentado(ui, &mut d.efeito_janelas, &[(EfeitoJanela::Genio, "Gênio"), (EfeitoJanela::Escala, "Escala"), (EfeitoJanela::Nenhum, "Nenhuma")]);
         });
         if d.comportamento == Comportamento::AutoOcultar {
             cartao(ui, "Auto-ocultar", |ui| {
@@ -1519,6 +1530,138 @@ impl Prefs {
             p.rect_filled(Rect::from_min_size(trilho.min, vec2(trilho.width() * uso, 6.0)), CornerRadius::same(3), azul.gamma_multiply(0.85));
         }
         ui.ctx().request_repaint_after(Duration::from_millis(33));
+    }
+
+    /// Animacao ao abrir (icone da dock) e das janelas, com uma previa ao vivo das duas.
+    fn pagina_animacoes(&mut self, ui: &mut egui::Ui) {
+        let textura = self.textura_janela(ui.ctx());
+        let d = &mut self.cfg.dock;
+        cartao(ui, "", |ui| {
+            Self::previa_animacoes(ui, textura, d.animacao_abrir, d.efeito_janelas);
+        });
+        cartao(ui, "Animação ao abrir", |ui| {
+            ui.label(RichText::new(tr("Como o ícone reage quando o app abre")).size(11.5).color(FRACO));
+            ui.add_space(4.0);
+            segmentado(
+                ui,
+                &mut d.animacao_abrir,
+                &[
+                    (AnimacaoAbrir::Quicar, "Quicar"),
+                    (AnimacaoAbrir::Pulsar, "Pulsar"),
+                    (AnimacaoAbrir::Balancar, "Balançar"),
+                    (AnimacaoAbrir::Piscar, "Piscar"),
+                    (AnimacaoAbrir::Subir, "Subir"),
+                    (AnimacaoAbrir::Nenhuma, "Nenhuma"),
+                ],
+            );
+        });
+        cartao(ui, "Animação das janelas", |ui| {
+            ui.label(RichText::new(tr("Minimizar e restaurar pela dock como no macOS, com a imagem real da janela; fechar esmaece. Gênio e Escala mudam o minimizar.")).size(11.5).color(FRACO));
+            ui.add_space(4.0);
+            segmentado(ui, &mut d.efeito_janelas, &[(EfeitoJanela::Genio, "Gênio"), (EfeitoJanela::Escala, "Escala"), (EfeitoJanela::Nenhum, "Nenhuma")]);
+        });
+    }
+
+    /// Uma janelinha (barra de titulo com o semaforo, uma imagem e linhas de texto) para a previa.
+    fn textura_janela(&mut self, ctx: &egui::Context) -> egui::TextureId {
+        self.arte_janela
+            .get_or_insert_with(|| {
+                let (w, h) = (192usize, 128usize);
+                let mut img = ColorImage::new([w, h], vec![Color32::from_rgb(36, 38, 44); w * h]);
+                let mut caixa = |x0: usize, y0: usize, x1: usize, y1: usize, c: Color32| {
+                    for y in y0..y1.min(h) {
+                        for x in x0..x1.min(w) {
+                            img.pixels[y * w + x] = c;
+                        }
+                    }
+                };
+                caixa(0, 0, w, 18, Color32::from_rgb(52, 55, 62));
+                for (i, c) in [[0xFF, 0x5F, 0x57], [0xFE, 0xBC, 0x2E], [0x28, 0xC8, 0x40]].iter().enumerate() {
+                    caixa(8 + i * 12, 6, 14 + i * 12, 12, Color32::from_rgb(c[0], c[1], c[2]));
+                }
+                caixa(12, 28, 84, 84, Color32::from_rgb(0x0A, 0x84, 0xFF));
+                caixa(28, 44, 68, 68, Color32::from_rgb(0x5A, 0xC8, 0xFA));
+                for (k, larg) in [88usize, 70, 80, 56].iter().enumerate() {
+                    caixa(96, 30 + k * 14, 96 + larg, 36 + k * 14, Color32::from_gray(110));
+                }
+                for (k, larg) in [160usize, 120].iter().enumerate() {
+                    caixa(12, 96 + k * 12, 12 + larg, 101 + k * 12, Color32::from_gray(80));
+                }
+                ctx.load_texture("previa-janela", img, TextureOptions::LINEAR)
+            })
+            .id()
+    }
+
+    /// Cena em loop de 3,2 s: o app abre (icone anima), a janela minimiza para o icone e volta.
+    fn previa_animacoes(ui: &mut egui::Ui, textura: egui::TextureId, abrir: AnimacaoAbrir, efeito: EfeitoJanela) {
+        use crate::shell::efeitos::Forma;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 216.0), Sense::hover());
+        ui.ctx().request_repaint();
+        let p = ui.painter_at(r);
+        p.rect_filled(r, CornerRadius::same(16), Color32::from_rgb(24, 30, 48));
+        p.rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.center().y)), CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, Color32::from_rgb(34, 42, 70));
+        let t = (ui.input(|i| i.time) as f32) % 3.2;
+        // Dock de vidro com 5 icones; o do meio e o app.
+        let lado = 28.0;
+        let (n, gap) = (5, 8.0);
+        let larg = n as f32 * lado + (n - 1) as f32 * gap + 16.0;
+        let dock = Rect::from_center_size(pos2(r.center().x, r.bottom() - 28.0), vec2(larg, lado + 16.0));
+        p.rect_filled(dock, CornerRadius::same(16), Color32::from_rgba_unmultiplied(16, 16, 20, 190));
+        p.rect_stroke(dock, CornerRadius::same(16), Stroke::new(1.0, Color32::from_white_alpha(60)), StrokeKind::Inside);
+        let cores = [[0x0A, 0x84, 0xFF], [0xFF, 0x9F, 0x0A], [0xFF, 0x37, 0x5F], [0x30, 0xD1, 0x58], [0xBF, 0x5A, 0xF2]];
+        let mut icone_app = Rect::NOTHING;
+        for (i, c) in cores.iter().enumerate() {
+            let mut ic = Rect::from_min_size(pos2(dock.left() + 8.0 + i as f32 * (lado + gap), dock.top() + 8.0), vec2(lado, lado));
+            let mut opac = 1.0;
+            if i == 2 {
+                icone_app = ic;
+                // Abrir: 1 s de animacao no comeco do loop.
+                let pulo = (1.0 - t / 1.0).clamp(0.0, 1.0);
+                let (du, dv, k, o) = crate::shell::dock::animacao_abrir(abrir, pulo, lado);
+                ic = Rect::from_center_size(ic.center() + vec2(du, -dv), ic.size() * k);
+                opac = o;
+            }
+            p.rect_filled(ic, CornerRadius::same(8), rgb(*c).gamma_multiply(opac));
+        }
+        p.circle_filled(pos2(icone_app.center().x, dock.bottom() - 4.0), 1.5, Color32::from_white_alpha(200));
+        // Janela: aparece em 1 s, minimiza em 1,2-1,7 s, volta em 2,3-2,8 s.
+        let janela = Rect::from_center_size(pos2(r.center().x, r.top() + 72.0), vec2(192.0, 112.0));
+        let p_min = if t < 1.2 { 0.0 } else if t < 1.7 { (t - 1.2) / 0.5 } else if t < 2.3 { 1.0 } else if t < 2.8 { 1.0 - (t - 2.3) / 0.5 } else { 0.0 };
+        if t < 0.9 {
+            return;
+        }
+        let de = [janela.left(), janela.top(), janela.width(), janela.height()];
+        let para = [icone_app.left(), icone_app.top(), icone_app.width(), icone_app.height()];
+        match efeito {
+            EfeitoJanela::Nenhum => {
+                if p_min < 0.5 {
+                    p.image(textura, janela, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+            }
+            _ => {
+                let f = Forma::nova(de, para, crate::config::Lado::Inferior, p_min, efeito == EfeitoJanela::Genio);
+                if f.b1 - f.b0 < 0.5 {
+                    return;
+                }
+                let alfa = 1.0 - ((p_min - 0.85) / 0.15).clamp(0.0, 1.0) * 0.6;
+                let cor = Color32::from_white_alpha((255.0 * alfa) as u8);
+                let mut m = egui::Mesh::with_texture(textura);
+                let linhas = 48;
+                for k in 0..=linhas {
+                    let s = k as f32 / linhas as f32;
+                    let b = f.b0 + (f.b1 - f.b0) * s;
+                    let (a0, a1) = f.trecho(b);
+                    m.vertices.push(egui::epaint::Vertex { pos: pos2(a0, b), uv: pos2(0.0, s), color: cor });
+                    m.vertices.push(egui::epaint::Vertex { pos: pos2(a1, b), uv: pos2(1.0, s), color: cor });
+                    if k > 0 {
+                        let i = (2 * k) as u32;
+                        m.add_triangle(i - 2, i - 1, i);
+                        m.add_triangle(i - 1, i + 1, i);
+                    }
+                }
+                p.add(m);
+            }
+        }
     }
 
     /// Indica o Argus, um gerenciador de tarefas moderno e de codigo aberto (projeto
@@ -2079,6 +2222,7 @@ impl eframe::App for Prefs {
                     Pagina::MouseHider => self.pagina_mouse(ui),
                     Pagina::Explorer => self.pagina_explorer(ui),
                     Pagina::Argus => self.pagina_argus(ui),
+                    Pagina::Animacoes => self.pagina_animacoes(ui),
                     Pagina::Sobre => self.pagina_sobre(ui),
                 }
                 ui.add_space(20.0);

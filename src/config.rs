@@ -80,6 +80,8 @@ pub struct Aparencia {
     pub transparencia: f32,
     /// Desfoque real do DWM atras do vidro.
     pub desfoque: bool,
+    /// 0..1: quanto do fundo borrado aparece (o resto e o fundo nitido). 0 = sem desfoque.
+    pub forca_desfoque: f32,
     /// 0..1: forca do aro especular (o brilho de borda do Liquid Glass).
     pub brilho_borda: f32,
     /// Matiz do vidro [r,g,b].
@@ -97,6 +99,7 @@ impl Default for Aparencia {
             tema: Tema::SeguirSistema,
             transparencia: 0.72,
             desfoque: true,
+            forca_desfoque: 1.0,
             brilho_borda: 0.85,
             tinta: [255, 255, 255],
             forca_tinta: 0.0,

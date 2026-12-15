@@ -116,7 +116,7 @@ impl Previa {
             }
         }
         let forma = (painel.left() as i32, painel.top() as i32, painel.width() as i32, painel.height() as i32, raio as i32);
-        self.sup.definir_desfoque(true, &[forma]);
+        self.sup.definir_desfoque(1.0, &[forma]);
         self.sup.mostrar(false);
         self.sup.apresentar();
         self.registrar();

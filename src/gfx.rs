@@ -318,6 +318,8 @@ pub struct Estilo {
     pub forca_tinta: f32,
     pub destaque: [u8; 3],
     pub desfoque: bool,
+    /// 0..1 (ver config::Aparencia::forca_desfoque).
+    pub forca_desfoque: f32,
 }
 
 impl Estilo {
@@ -500,7 +502,7 @@ fn vidro_com(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, brilho: bool) {
     let Some(forma) = arredondado(r, raio) else { return };
     // Corpo fume: transparencia 0.72 (padrao) = ~70% de opacidade, como no Glass Dock.
     let opaco = 1.0 - e.transparencia;
-    let extra = if e.desfoque { 0.0 } else { 0.18 };
+    let extra = 0.18 * (1.0 - e.forca_desfoque);
     let k = e.forca_tinta;
     let (br, bg, bb) = if e.escuro { (16.0, 16.0, 20.0) } else { (246.0, 246.0, 249.0) };
     let mix = |a: f32, t: u8| (a * (1.0 - k) + t as f32 * k) as u8;

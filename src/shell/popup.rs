@@ -276,7 +276,7 @@ impl Popup {
         self.hits = hits;
         self.rolando = rolando;
         let r = raio as i32;
-        self.sup.definir_desfoque(e.desfoque, &[(corpo.left() as i32, corpo.top() as i32, corpo.width() as i32, corpo.height() as i32, r)]);
+        self.sup.definir_desfoque(e.forca_desfoque, &[(corpo.left() as i32, corpo.top() as i32, corpo.width() as i32, corpo.height() as i32, r)]);
         self.sup.apresentar();
     }
 

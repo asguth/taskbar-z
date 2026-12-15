@@ -56,6 +56,8 @@ pub struct Superficie {
     pub alfa: u8,
     desfoque: bool,
     regiao: Vec<(i32, i32, i32, i32, i32)>,
+    /// Opacidade atual do desfoque (para nao chamar a Composition todo quadro).
+    forca: f32,
     /// Janela do desfoque (0 = sem desfoque).
     fundo: isize,
     comp: Option<super::fundo::Fundo>,
@@ -96,6 +98,7 @@ impl Superficie {
             alfa: 255,
             desfoque: false,
             regiao: Vec::new(),
+            forca: -1.0,
             fundo: 0,
             comp: None,
         };
@@ -196,8 +199,8 @@ impl Superficie {
     /// de apoio ("fundo") logo abaixo da superficie, desenhada pelo Windows.UI.Composition:
     /// HostBackdropBrush com recorte arredondado. As formas viram a caixa que as contem, com o
     /// raio da primeira (barra, dock e popups tem uma forma so).
-    pub fn definir_desfoque(&mut self, ligado: bool, formas: &[(i32, i32, i32, i32, i32)]) {
-        if !ligado || formas.is_empty() {
+    pub fn definir_desfoque(&mut self, forca: f32, formas: &[(i32, i32, i32, i32, i32)]) {
+        if forca <= 0.01 || formas.is_empty() {
             if self.fundo != 0 {
                 self.comp = None;
                 unsafe { DestroyWindow(self.fundo as HWND) };
@@ -212,6 +215,13 @@ impl Superficie {
             self.fundo = criar_fundo(true);
             self.comp = super::fundo::Fundo::novo(self.fundo);
             self.regiao.clear();
+            self.forca = -1.0;
+        }
+        if (forca - self.forca).abs() > 0.001 {
+            self.forca = forca;
+            if let Some(c) = &self.comp {
+                c.opacidade(forca);
+            }
         }
         let x0 = formas.iter().map(|f| f.0).min().unwrap_or(0);
         let y0 = formas.iter().map(|f| f.1).min().unwrap_or(0);

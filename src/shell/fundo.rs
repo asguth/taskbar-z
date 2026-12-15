@@ -62,6 +62,11 @@ impl Fundo {
         Some(Fundo { _alvo: alvo, visual, forma })
     }
 
+    /// Quanto do fundo borrado aparece (0..1); o resto e o fundo nitido por tras.
+    pub fn opacidade(&self, k: f32) {
+        let _ = self.visual.SetOpacity(k);
+    }
+
     /// Tamanho da janela e raio dos cantos, em pixels.
     pub fn ajustar(&self, w: f32, h: f32, raio: f32) {
         let t = Vector2 { X: w, Y: h };
