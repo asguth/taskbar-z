@@ -185,6 +185,7 @@ O instalador de cada release vai sozinho para o [VirusTotal](https://www.virusto
 <!-- VT:LINHAS -->
 | Versão | Data | SHA-256 | VirusTotal |
 |---|---|---|---|
+| [0.3.1-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.1-beta) | 2026-12-15 | `905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc` | [1 / 69 · Ver relatório](https://www.virustotal.com/gui/file/905bf96bbc8378414a8346de8e06765c190e8812daaf7a0e0c5c2b987074a2bc) (falso positivo de ML do APEX) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · Ver análise](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (falso positivo do APEX) |
 
 ## Compilar
