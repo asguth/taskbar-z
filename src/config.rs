@@ -366,6 +366,10 @@ impl Config {
         self.dock.raio = self.dock.raio.min(64);
         self.mouse_hider.segundos = self.mouse_hider.segundos.clamp(1, 3600);
         self.aparencia.transparencia = self.aparencia.transparencia.clamp(0.0, 1.0);
+        // "Automatico" saiu das opcoes: "Seguir o Windows" ja faz o mesmo papel.
+        if self.aparencia.tema == Tema::Auto {
+            self.aparencia.tema = Tema::SeguirSistema;
+        }
         self.barra.atraso_mostrar_ms = self.barra.atraso_mostrar_ms.min(3000);
         self.barra.atraso_ocultar_ms = self.barra.atraso_ocultar_ms.min(5000);
         self.dock.atraso_mostrar_ms = self.dock.atraso_mostrar_ms.min(3000);

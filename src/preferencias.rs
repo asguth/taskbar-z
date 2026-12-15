@@ -28,8 +28,13 @@ enum Pagina {
     Sobre,
 }
 
-/// Pagina do Arke (explorador de arquivos indicado na pagina Explorer).
+/// Pagina do Arke (explorador de arquivos indicado na pagina Arke).
 const ARKE: &str = "https://github.com/Koimsurai/Arke";
+const ARKE_DOWNLOAD: &str = "https://github.com/Koimsurai/Arke/releases/latest";
+/// Logo do Arke (de Koimsurai, AGPL-3.0; ver assets/arke/LEIA-ME.txt).
+const ARKE_SVG: &str = include_str!("../assets/arke/arke.svg");
+/// Terracota do Arke.
+const ARKE_COR: [u8; 3] = [0xC2, 0x41, 0x0C];
 
 const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
     (Pagina::Geral, "Geral", "gear-six", [0x8E, 0x8E, 0x93]),
@@ -39,7 +44,7 @@ const PAGINAS: [(Pagina, &str, &str, [u8; 3]); 9] = [
     (Pagina::Fixados, "Apps Fixados", "push-pin", [0xFF, 0x9F, 0x0A]),
     (Pagina::Monitores, "Monitores", "monitor", [0x7D, 0x4C, 0xFF]),
     (Pagina::MouseHider, "Mouse Hider", "cursor", [0x0E, 0x7C, 0x70]),
-    (Pagina::Explorer, "Explorer", "folder-simple", [0x1E, 0x9B, 0xF0]),
+    (Pagina::Explorer, "Arke", "folder-simple", ARKE_COR),
     (Pagina::Sobre, "Sobre", "info", [0xBF, 0x5A, 0xF2]),
 ];
 
@@ -74,17 +79,24 @@ struct Prefs {
     cfg_mod: Option<std::time::SystemTime>,
     /// Passo do tutorial aberto (None = fechado).
     tutorial: Option<usize>,
-    /// Icone de status sendo arrastado: (indice em ordem_status, distancia do ponteiro ao topo da linha).
-    arrasto_status: Option<(usize, f32)>,
-    /// Posicao y desenhada de cada linha da lista de status (anda suave ate a vaga).
-    pos_status: HashMap<String, f32>,
+    /// Listas que se reordenam arrastando: icones de status e apps fixados.
+    lista_status: ListaArrastavel,
+    lista_fixados: ListaArrastavel,
+    /// Logo do Arke ja rasterizado.
+    arte_arke: Option<TextureHandle>,
+}
+
+/// Estado de uma lista arrastavel.
+#[derive(Default)]
+struct ListaArrastavel {
+    /// Linha pega: (indice, distancia do ponteiro ao topo da linha).
+    arrasto: Option<(usize, f32)>,
+    /// Posicao desenhada de cada linha, RELATIVA ao topo da lista (anda suave ate a vaga). Se
+    /// fosse a posicao na tela, rolar a pagina faria as linhas "correrem atras" da rolagem.
+    pos: HashMap<String, f32>,
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-fn icones_familia() -> FontFamily {
-    FontFamily::Name("icones".into())
-}
 
 fn forte() -> FontFamily {
     FontFamily::Name("forte".into())
@@ -162,8 +174,9 @@ pub fn rodar() -> i32 {
                 quadros: 0,
                 cfg_mod: crate::config::modificado(),
                 tutorial: if cfg_tutorial { None } else { Some(0) },
-                arrasto_status: None,
-                pos_status: HashMap::new(),
+                lista_status: ListaArrastavel::default(),
+                lista_fixados: ListaArrastavel::default(),
+                arte_arke: None,
             }))
         }),
     );
@@ -209,7 +222,31 @@ fn arredondar(hwnd: isize, tam: &mut (i32, i32)) {
         SetWindowRgn(hwnd as _, rgn, 1);
     }
 }
-fn preparar(ctx: &egui::Context) {
+/// Fontes do Windows para escritas que o Segoe UI nao tem, na ordem do idioma em uso (o kanji
+/// do japones e o hanzi do chines tem formas diferentes: o idioma escolhe qual vem primeiro).
+/// So as necessarias: as fontes CJK tem 10-20 MB cada (a janela de Preferencias e um processo
+/// a parte e de vida curta, entao a YaHei, que cobre os nomes da lista de idiomas, vai sempre).
+fn fontes_extras() -> Vec<(&'static str, u32)> {
+    use crate::i18n::Idioma::*;
+    let cjk: &[(&str, u32)] = match crate::i18n::idioma_atual() {
+        Japones => &[("YuGothM.ttc", 0), ("meiryo.ttc", 0)],
+        Coreano => &[("malgun.ttf", 0)],
+        ChinesSimplificado => &[("msyh.ttc", 0)],
+        ChinesTradicional => &[("msjh.ttc", 0)],
+        _ => &[],
+    };
+    let mut v: Vec<(&str, u32)> = cjk.to_vec();
+    // Sempre: a lista de idiomas mostra cada nome na propria escrita (简体中文, 한국어, ไทย).
+    for f in [("msyh.ttc", 0), ("malgun.ttf", 0), ("LeelawUI.ttf", 0)] {
+        if !v.contains(&f) {
+            v.push(f);
+        }
+    }
+    v
+}
+
+/// Monta as familias de fonte da janela (chamado de novo quando o idioma muda).
+fn definir_fontes(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
     let pasta = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\Fonts\\";
     let ler = |n: &[&str]| n.iter().find_map(|f| std::fs::read(format!("{pasta}{f}")).ok());
@@ -218,26 +255,46 @@ fn preparar(ctx: &egui::Context) {
         defs.font_data.insert("segoe".into(), Arc::new(FontData::from_owned(b)));
         prop.insert(0, "segoe".into());
     }
+    let mut extras = Vec::new();
+    for (arq, indice) in fontes_extras() {
+        if let Some(b) = ler(&[arq]) {
+            let nome = format!("extra-{arq}");
+            let mut d = FontData::from_owned(b);
+            d.index = indice;
+            // As fontes CJK tem o "chao" mais alto que o Segoe: desce um pouco para alinhar com
+            // as letras latinas na mesma linha.
+            if !arq.starts_with("Leelaw") {
+                d.tweak.y_offset_factor = 0.22;
+            }
+            defs.font_data.insert(nome.clone(), Arc::new(d));
+            extras.push(nome);
+        }
+    }
     if let Some(b) = ler(&["seguisym.ttf"]) {
         defs.font_data.insert("simbolos".into(), Arc::new(FontData::from_owned(b)));
-        prop.push("simbolos".into());
+        extras.push("simbolos".into());
     }
     let mut forte_f = prop.clone();
     if let Some(b) = ler(&["seguisb.ttf", "segoeuib.ttf"]) {
         defs.font_data.insert("segoe-sb".into(), Arc::new(FontData::from_owned(b)));
         forte_f.insert(0, "segoe-sb".into());
     }
-    let mut ic = Vec::new();
-    if let Some(b) = ler(&["SegoeIcons.ttf", "segmdl2.ttf"]) {
-        defs.font_data.insert("icones".into(), Arc::new(FontData::from_owned(b)));
-        ic.push("icones".into());
+    // Escritas que o Segoe nao tem caem nas extras, logo depois dele.
+    let pos = prop.iter().position(|n| n == "segoe").map_or(0, |p| p + 1);
+    for (k, n) in extras.iter().enumerate() {
+        prop.insert(pos + k, n.clone());
     }
-    ic.extend(prop.iter().cloned());
+    let pos = forte_f.iter().position(|n| n == "segoe").map_or(0, |p| p + 1);
+    for (k, n) in extras.iter().enumerate() {
+        forte_f.insert(pos + k, n.clone());
+    }
     defs.families.insert(FontFamily::Proportional, prop);
     defs.families.insert(forte(), forte_f);
-    defs.families.insert(icones_familia(), ic);
     ctx.set_fonts(defs);
+}
 
+fn preparar(ctx: &egui::Context) {
+    definir_fontes(ctx);
     ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
     let mut v = egui::Visuals::dark();
     v.panel_fill = Color32::TRANSPARENT;
@@ -364,8 +421,9 @@ fn chave(ui: &mut egui::Ui, rotulo: &str, dica: &str, v: &mut bool) {
     linha(ui, rotulo, dica, |ui| interruptor(ui, v));
 }
 
-/// Capsula de status: bolinha colorida + texto (ex. "Rodando").
-fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32) {
+/// Capsula de status: bolinha colorida + texto (ex. "Rodando"). Com `pulsar`, a bolinha
+/// solta ondas que crescem e somem, como um sinal de vida.
+fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32, pulsar: bool) {
     let fonte = FontId::proportional(11.5);
     let larg = ui.fonts_mut(|f| f.layout_no_wrap(tr(txt).to_string(), fonte.clone(), TEXTO).size().x) + 32.0;
     let (r, _) = ui.allocate_exact_size(vec2(larg, 24.0), Sense::hover());
@@ -373,8 +431,20 @@ fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32) {
     p.rect_filled(r, CornerRadius::same(12), cor.gamma_multiply(0.18));
     p.rect_stroke(r, CornerRadius::same(12), Stroke::new(1.0, cor.gamma_multiply(0.45)), StrokeKind::Inside);
     let c = pos2(r.left() + 12.0, r.center().y);
-    p.circle_filled(c, 6.0, cor.gamma_multiply(0.25));
-    p.circle_filled(c, 3.5, cor);
+    if pulsar {
+        // Duas ondas defasadas a cada 1,6 s; o miolo respira junto.
+        let t = ui.input(|i| i.time) as f32;
+        for k in 0..2 {
+            let f = ((t / 1.6) + k as f32 * 0.5).fract();
+            p.circle_filled(c, 3.5 + 6.0 * f, cor.gamma_multiply(0.35 * (1.0 - f) * (1.0 - f)));
+        }
+        let respira = 0.5 + 0.5 * (t * std::f32::consts::TAU / 1.6).sin();
+        p.circle_filled(c, 3.5 + 0.6 * respira, cor);
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    } else {
+        p.circle_filled(c, 6.0, cor.gamma_multiply(0.25));
+        p.circle_filled(c, 3.5, cor);
+    }
     p.text(pos2(r.left() + 22.0, r.center().y), egui::Align2::LEFT_CENTER, tr(txt), fonte, TEXTO);
 }
 
@@ -482,6 +552,127 @@ fn alca(p: &egui::Painter, c: Pos2, cor: Color32) {
     for (dx, dy) in [(-2.5, -5.0), (2.5, -5.0), (-2.5, 0.0), (2.5, 0.0), (-2.5, 5.0), (2.5, 5.0)] {
         p.circle_filled(c + vec2(dx, dy), 1.4, cor);
     }
+}
+
+/// Linhas de altura `alt` que se reordenam arrastando pela alca: a linha pega sobe (sombra e
+/// vidro claro) e segue o mouse; as outras deslizam para abrir a vaga. `linha` desenha o
+/// conteudo de cada linha (o que vem depois da alca e os controles a direita); a area de pegar
+/// vai ate `controles` px antes da borda direita. Devolve (de, para) quando uma linha e solta.
+fn lista_arrastavel(
+    ui: &mut egui::Ui,
+    nome: &str,
+    chaves: &[String],
+    alt: f32,
+    controles: f32,
+    estado: &mut ListaArrastavel,
+    mut linha: impl FnMut(&mut egui::Ui, usize, Rect),
+) -> Option<(usize, usize)> {
+    let n = chaves.len();
+    if n == 0 {
+        return None;
+    }
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), alt * n as f32), Sense::hover());
+    let ponteiro = ui.ctx().pointer_interact_pos();
+    let solto = !ui.input(|i| i.pointer.any_down());
+    // Tudo relativo ao topo da lista.
+    let y_pego = |a: &Option<(usize, f32)>| a.zip(ponteiro).map(|((_, off), p)| (p.y - off - area.top()).clamp(0.0, area.height() - alt));
+    let vaga = |a: &Option<(usize, f32)>| y_pego(a).map(|y| ((y / alt).round() as usize).min(n - 1));
+    let pego = estado.arrasto.map(|(d, _)| d).filter(|&d| d < n);
+    let mut visual: Vec<usize> = (0..n).collect();
+    if let (Some(d), Some(v)) = (pego, vaga(&estado.arrasto)) {
+        visual.retain(|&i| i != d);
+        visual.insert(v, d);
+    }
+    let dt = ui.input(|i| i.stable_dt).min(0.05);
+    let k = 1.0 - (-dt * 18.0).exp();
+    let mut mexendo = false;
+    let mut comecar = None;
+    let seq: Vec<usize> = (0..n).filter(|&i| Some(i) != pego).chain(pego).collect();
+    for i in seq {
+        let chave = &chaves[i];
+        let slot = visual.iter().position(|&x| x == i).unwrap_or(i);
+        let alvo = slot as f32 * alt;
+        let rel = if Some(i) == pego {
+            y_pego(&estado.arrasto).unwrap_or(alvo)
+        } else {
+            let atual = estado.pos.get(chave).copied().unwrap_or(alvo);
+            let novo = if (alvo - atual).abs() < 0.5 { alvo } else { atual + (alvo - atual) * k };
+            mexendo |= novo != alvo;
+            novo
+        };
+        estado.pos.insert(chave.clone(), rel);
+        let linha_r = Rect::from_min_size(pos2(area.left(), area.top() + rel), vec2(area.width(), alt));
+        let pega_r = Rect::from_min_max(linha_r.min, pos2(linha_r.right() - controles, linha_r.bottom()));
+        let id = ui.scope_id().with((nome, "linha", chave));
+        let resp = ui.interact(pega_r, id, Sense::drag());
+        let resp = resp.on_hover_cursor(if pego.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        if resp.drag_started()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            comecar = Some((i, p.y - linha_r.top()));
+        }
+        let erguida = ui.ctx().animate_bool_with_time(id.with("ergue"), Some(i) == pego, 0.15);
+        let p = ui.painter();
+        let fundo = linha_r.shrink2(vec2(-8.0, 2.0));
+        if erguida > 0.01 {
+            // Raio 12: o do cartao (16) menos a folga de 4.
+            for (d, a) in [(6.0, 10.0), (3.0, 18.0)] {
+                p.rect_filled(fundo.translate(vec2(0.0, d * erguida)).expand(d * 0.5), CornerRadius::same(14), Color32::from_black_alpha((a * erguida) as u8));
+            }
+            p.rect_filled(fundo, CornerRadius::same(12), Color32::from_rgba_unmultiplied(70, 70, 80, (235.0 * erguida) as u8));
+            vidro_capsula(p, fundo, 12);
+        } else if resp.hovered() && pego.is_none() {
+            p.rect_filled(fundo, CornerRadius::same(12), Color32::from_white_alpha(8));
+        }
+        alca(p, pos2(linha_r.left() + 4.0, linha_r.center().y), if resp.hovered() || erguida > 0.0 { TEXTO } else { Color32::from_gray(110) });
+        linha(ui, i, linha_r);
+    }
+    if let Some(c) = comecar {
+        estado.arrasto = Some(c);
+    }
+    let mut movido = None;
+    if estado.arrasto.is_some() {
+        ui.ctx().request_repaint();
+        if solto {
+            if let (Some(d), Some(v)) = (pego, vaga(&estado.arrasto))
+                && d != v
+            {
+                movido = Some((d, v));
+            }
+            estado.arrasto = None;
+        }
+    }
+    if mexendo {
+        ui.ctx().request_repaint();
+    }
+    movido
+}
+
+/// Lista suspensa de idiomas, cada um escrito no proprio idioma (12 opcoes nao cabem num
+/// controle segmentado). Pilula de 32 com raio 16, como o segmentado.
+fn escolha_idioma(ui: &mut egui::Ui, v: &mut Idioma) {
+    let nome = |i: Idioma| -> String {
+        if i == Idioma::Sistema {
+            tr("Seguir o Windows").to_string()
+        } else {
+            crate::i18n::IDIOMAS.iter().find(|(x, _)| *x == i).map_or(String::new(), |(_, n)| n.to_string())
+        }
+    };
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for estado in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            estado.corner_radius = CornerRadius::same(16);
+        }
+        ui.spacing_mut().button_padding = vec2(16.0, 8.0);
+        egui::ComboBox::from_id_salt("idioma").selected_text(nome(*v)).width(200.0).height(420.0).show_ui(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.selectable_value(v, Idioma::Sistema, nome(Idioma::Sistema));
+            ui.separator();
+            for (i, n) in crate::i18n::IDIOMAS {
+                ui.selectable_value(v, i, n);
+            }
+        });
+    });
 }
 
 fn botao(ui: &mut egui::Ui, txt: &str, primario: bool) -> egui::Response {
@@ -626,10 +817,11 @@ impl Prefs {
         cartao(ui, "Idioma", |ui| {
             let antes = self.cfg.idioma;
             linha(ui, "Idioma da interface", "\"Seguir o Windows\" usa o idioma de exibição do sistema", |ui| {
-                segmentado(ui, &mut self.cfg.idioma, &[(Idioma::Sistema, "Seguir o Windows"), (Idioma::Portugues, "Português"), (Idioma::Ingles, "English"), (Idioma::Espanhol, "Español")]);
+                escolha_idioma(ui, &mut self.cfg.idioma);
             });
             if self.cfg.idioma != antes {
                 crate::i18n::definir(self.cfg.idioma);
+                definir_fontes(ui.ctx());
             }
         });
         cartao(ui, "Inicialização", |ui| {
@@ -724,9 +916,9 @@ impl Prefs {
                     match &estado {
                         Some(s) => {
                             let cor = if s == "Rodando" { Color32::from_rgb(0x34, 0xC7, 0x59) } else { Color32::from_rgb(0xFF, 0x9F, 0x0A) };
-                            capsula_status(ui, &trf("Instalado · {}", &[&tr(s)]), cor);
+                            capsula_status(ui, &trf("Instalado · {}", &[&tr(s)]), cor, s == "Rodando");
                         }
-                        None => capsula_status(ui, "Não instalado", Color32::from_gray(150)),
+                        None => capsula_status(ui, "Não instalado", Color32::from_gray(150), false),
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &estado {
@@ -770,27 +962,44 @@ impl Prefs {
         }
     }
 
+    /// Mini tela (fundo, barra no topo e dock). "Seguir o Windows" = metade clara a esquerda e
+    /// metade escura a direita, cada uma com os cantos do proprio lado (nada passa da curva).
     fn previa_tema(ui: &mut egui::Ui, largura: f32, escuro: Option<bool>, ativo: bool, txt: &str) -> bool {
         let (rect, r) = ui.allocate_exact_size(vec2(largura, 96.0), Sense::click());
         let p = ui.painter();
         let tela = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(largura - 16.0, 56.0));
-        let (fundo, vidro) = match escuro {
-            Some(true) => (Color32::from_rgb(28, 30, 40), Color32::from_rgba_unmultiplied(70, 70, 80, 220)),
-            Some(false) => (Color32::from_rgb(170, 200, 235), Color32::from_rgba_unmultiplied(250, 250, 255, 220)),
-            None => (Color32::from_rgb(90, 110, 150), Color32::from_rgba_unmultiplied(160, 160, 170, 220)),
-        };
-        p.rect_filled(tela, CornerRadius::same(8), fundo);
-        p.rect_filled(Rect::from_min_size(tela.min, vec2(tela.width(), 9.0)), CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, vidro);
+        let cores = |esc: bool| if esc { (Color32::from_rgb(28, 30, 40), Color32::from_rgba_unmultiplied(70, 70, 80, 220)) } else { (Color32::from_rgb(170, 200, 235), Color32::from_rgba_unmultiplied(250, 250, 255, 220)) };
         let dock = Rect::from_center_size(pos2(tela.center().x, tela.bottom() - 10.0), vec2(56.0, 12.0));
-        p.rect_filled(dock, CornerRadius::same(8), vidro);
+        // (pedaco da tela, escuro?, cantos: nw ne sw se)
+        let metades: Vec<(Rect, bool, [u8; 4])> = match escuro {
+            Some(e) => vec![(tela, e, [8, 8, 8, 8])],
+            None => {
+                let meio = tela.center().x;
+                vec![
+                    (Rect::from_min_max(tela.min, pos2(meio, tela.bottom())), false, [8, 0, 8, 0]),
+                    (Rect::from_min_max(pos2(meio, tela.top()), tela.max), true, [0, 8, 0, 8]),
+                ]
+            }
+        };
+        for (pedaco, esc, [nw, ne, sw, se]) in metades {
+            let (fundo, vidro) = cores(esc);
+            p.rect_filled(pedaco, CornerRadius { nw, ne, sw, se }, fundo);
+            p.rect_filled(Rect::from_min_size(pedaco.min, vec2(pedaco.width(), 9.0)), CornerRadius { nw, ne, sw: 0, se: 0 }, vidro);
+            // A parte da dock que cai neste pedaco, com a curva so nas pontas de verdade.
+            let d = dock.intersect(Rect::from_min_max(pos2(pedaco.left(), dock.top()), pos2(pedaco.right(), dock.bottom())));
+            if d.width() > 0.0 {
+                let esq = if (d.left() - dock.left()).abs() < 0.5 { 6 } else { 0 };
+                let dir = if (d.right() - dock.right()).abs() < 0.5 { 6 } else { 0 };
+                p.rect_filled(d, CornerRadius { nw: esq, sw: esq, ne: dir, se: dir }, vidro);
+            }
+        }
         for i in 0..5 {
             p.circle_filled(pos2(dock.left() + 8.0 + i as f32 * 10.0, dock.center().y), 3.2, Color32::from_rgb([0x0A, 0x30, 0xFF, 0x34, 0xBF][i], [0x84, 0xB0, 0x9F, 0xC7, 0x5A][i], [0xFF, 0xC7, 0x0A, 0x59, 0xF2][i]));
         }
-        if escuro.is_none() {
-            p.line_segment([pos2(tela.left(), tela.bottom()), pos2(tela.right(), tela.top())], Stroke::new(1.0, Color32::from_white_alpha(60)));
-        }
-        if ativo {
-            p.rect_stroke(tela.expand(4.0), CornerRadius::same(8), Stroke::new(2.5, Color32::from_rgb(0x0A, 0x84, 0xFF)), StrokeKind::Outside);
+        let sel = ui.ctx().animate_bool_responsive(r.id, ativo);
+        if sel > 0.01 {
+            // Aro 4 px para fora: raio 8 + 4 = 12 (curvas concentricas).
+            p.rect_stroke(tela.expand(4.0), CornerRadius::same(12), Stroke::new(2.5, Color32::from_rgb(0x0A, 0x84, 0xFF).gamma_multiply(sel)), StrokeKind::Outside);
         }
         p.text(pos2(rect.center().x, rect.bottom() - 12.0), egui::Align2::CENTER_CENTER, tr(txt), FontId::proportional(12.0), if ativo { Color32::WHITE } else { FRACO });
         r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -800,9 +1009,9 @@ impl Prefs {
         cartao(ui, "Modo de cor da interface", |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let largura = ((ui.available_width() - 24.0) / 4.0).floor();
+                let largura = ((ui.available_width() - 16.0) / 3.0).floor();
                 let a = &mut self.cfg.aparencia;
-                for (t, txt, esc) in [(Tema::Claro, "Claro", Some(false)), (Tema::Escuro, "Escuro", Some(true)), (Tema::Auto, "Automático", None), (Tema::SeguirSistema, "Seguir o Windows", None)] {
+                for (t, txt, esc) in [(Tema::Claro, "Claro", Some(false)), (Tema::Escuro, "Escuro", Some(true)), (Tema::SeguirSistema, "Seguir o Windows", None)] {
                     if Self::previa_tema(ui, largura, esc, a.tema == t, txt) {
                         a.tema = t;
                     }
@@ -864,15 +1073,12 @@ impl Prefs {
                 deslizante_ms(ui, "Atraso para ocultar", "Tempo com o mouse fora até a barra subir", &mut b.atraso_ocultar_ms, 5000);
             });
         }
-        let mut lista = std::mem::take(&mut self.arrasto_status);
-        let mut pos = std::mem::take(&mut self.pos_status);
+        let lista = &mut self.lista_status;
         cartao(ui, "Ícones de status", |ui| {
             ui.label(RichText::new(tr("Arraste pela alça para mudar a ordem na barra (de cima para baixo = da esquerda para a direita).")).size(11.5).color(FRACO));
             ui.add_space(2.0);
-            Self::lista_status(ui, b, &g, &mut lista, &mut pos);
+            Self::lista_status(ui, b, &g, lista);
         });
-        self.arrasto_status = lista;
-        self.pos_status = pos;
         cartao(ui, "Relógio", |ui| {
             chave(ui, "24 horas", "", &mut b.relogio_24h);
             chave(ui, "Mostrar segundos", "", &mut b.relogio_segundos);
@@ -885,16 +1091,8 @@ impl Prefs {
         }
     }
 
-    /// Icones de status numa lista que se reordena arrastando: a linha pega segue o mouse por
-    /// cima das outras, e as outras deslizam para abrir a vaga.
-    fn lista_status(
-        ui: &mut egui::Ui,
-        b: &mut crate::config::BarraMenus,
-        g: &dyn Fn(&str) -> Option<egui::TextureId>,
-        arrasto: &mut Option<(usize, f32)>,
-        pos: &mut HashMap<String, f32>,
-    ) {
-        const ALT: f32 = 40.0;
+    /// Icones de status numa lista que se reordena arrastando.
+    fn lista_status(ui: &mut egui::Ui, b: &mut crate::config::BarraMenus, g: &dyn Fn(&str) -> Option<egui::TextureId>, estado: &mut ListaArrastavel) {
         let info = |k: &str| -> (&'static str, [u8; 3], &'static str, &'static str) {
             match k {
                 "Rede" => ("network", [0x0A, 0x84, 0xFF], "Rede", ""),
@@ -908,69 +1106,12 @@ impl Prefs {
             }
         };
         let ordem = b.ordem_status.clone();
-        let n = ordem.len();
-        if n == 0 {
-            return;
-        }
-        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ALT * n as f32), Sense::hover());
-        let ponteiro = ui.ctx().pointer_interact_pos();
-        // Soltou fora de qualquer linha (ou a janela perdeu o mouse): encerra o arrasto.
-        let solto = !ui.input(|i| i.pointer.any_down());
-        let y_pego = |a: &Option<(usize, f32)>| a.zip(ponteiro).map(|((_, off), p)| (p.y - off).clamp(area.top(), area.bottom() - ALT));
-        let vaga = |a: &Option<(usize, f32)>| y_pego(a).map(|y| (((y - area.top()) / ALT).round() as usize).min(n - 1));
-        let mut visual: Vec<usize> = (0..n).collect();
-        if let (Some((d, _)), Some(v)) = (*arrasto, vaga(arrasto)) {
-            visual.retain(|&i| i != d);
-            visual.insert(v, d);
-        }
-        let dt = ui.input(|i| i.stable_dt).min(0.05);
-        let k = 1.0 - (-dt * 18.0).exp();
-        let mut mexendo = false;
-        let mut comecar = None;
-        // A linha pega e desenhada por ultimo (fica por cima).
-        let pego = arrasto.map(|(d, _)| d);
-        let seq: Vec<usize> = (0..n).filter(|&i| Some(i) != pego).chain(pego).collect();
-        for i in seq {
+        let movido = lista_arrastavel(ui, "status", &ordem, 40.0, 48.0, estado, |ui, i, r| {
             let chave = &ordem[i];
-            let slot = visual.iter().position(|&x| x == i).unwrap_or(i);
-            let alvo = area.top() + slot as f32 * ALT;
-            let y = if Some(i) == pego {
-                y_pego(arrasto).unwrap_or(alvo)
-            } else {
-                let atual = pos.get(chave).copied().unwrap_or(alvo);
-                let novo = if (alvo - atual).abs() < 0.5 { alvo } else { atual + (alvo - atual) * k };
-                mexendo |= novo != alvo;
-                novo
-            };
-            pos.insert(chave.clone(), y);
-            let linha_r = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), ALT));
-            let int_r = Rect::from_min_size(pos2(linha_r.right() - 40.0, linha_r.center().y - 12.0), vec2(40.0, 24.0));
-            let pega_r = Rect::from_min_max(linha_r.min, pos2(int_r.left() - 8.0, linha_r.bottom()));
-            let id = ui.scope_id().with(("status", chave));
-            let resp = ui.interact(pega_r, id, Sense::drag());
-            let resp = if pego.is_some() { resp.on_hover_cursor(egui::CursorIcon::Grabbing) } else { resp.on_hover_cursor(egui::CursorIcon::Grab) };
-            if resp.drag_started()
-                && let Some(p) = resp.interact_pointer_pos()
-            {
-                comecar = Some((i, p.y - y));
-            }
-            let p = ui.painter();
-            let erguida = ui.ctx().animate_bool_with_time(id.with("ergue"), Some(i) == pego, 0.15);
-            if erguida > 0.01 {
-                // Linha erguida: sombra macia e vidro claro, raio 12 (o do cartao, 16, menos 4).
-                let r = linha_r.shrink2(vec2(-8.0, 2.0));
-                for (d, a) in [(6.0, 10.0), (3.0, 18.0)] {
-                    p.rect_filled(r.translate(vec2(0.0, d * erguida)).expand(d * 0.5), CornerRadius::same(14), Color32::from_black_alpha((a * erguida) as u8));
-                }
-                p.rect_filled(r, CornerRadius::same(12), Color32::from_rgba_unmultiplied(70, 70, 80, (235.0 * erguida) as u8));
-                vidro_capsula(p, r, 12);
-            } else if resp.hovered() && pego.is_none() {
-                p.rect_filled(linha_r.shrink2(vec2(-8.0, 2.0)), CornerRadius::same(12), Color32::from_white_alpha(8));
-            }
             let (glifo, cor, rotulo, dica) = info(chave);
-            let cy = linha_r.center().y;
-            alca(p, pos2(linha_r.left() + 4.0, cy), if resp.hovered() || erguida > 0.0 { TEXTO } else { Color32::from_gray(110) });
-            let lad = Rect::from_center_size(pos2(linha_r.left() + 28.0, cy), vec2(24.0, 24.0));
+            let p = ui.painter();
+            let cy = r.center().y;
+            let lad = Rect::from_center_size(pos2(r.left() + 28.0, cy), vec2(24.0, 24.0));
             p.rect_filled(lad, CornerRadius::same(8), rgb(cor));
             if let Some(t) = g(glifo) {
                 p.image(t, Rect::from_center_size(lad.center(), vec2(14.0, 14.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -983,25 +1124,14 @@ impl Prefs {
                 p.text(pos2(tx, cy + 8.0), egui::Align2::LEFT_CENTER, tr(dica), FontId::proportional(11.0), FRACO);
             }
             if let Some(v) = b.item_status(chave) {
+                let int_r = Rect::from_min_size(pos2(r.right() - 40.0, cy - 12.0), vec2(40.0, 24.0));
                 let mut filho = ui.new_child(UiBuilder::new().id_salt(("int", chave)).max_rect(int_r));
                 interruptor(&mut filho, v);
             }
-        }
-        if let Some(c) = comecar {
-            *arrasto = Some(c);
-        }
-        if arrasto.is_some() {
-            ui.ctx().request_repaint();
-            if solto {
-                if let (Some((d, _)), Some(v)) = (*arrasto, vaga(arrasto)) {
-                    let k = b.ordem_status.remove(d);
-                    b.ordem_status.insert(v, k);
-                }
-                *arrasto = None;
-            }
-        }
-        if mexendo {
-            ui.ctx().request_repaint();
+        });
+        if let Some((de, para)) = movido {
+            let k = b.ordem_status.remove(de);
+            b.ordem_status.insert(para, k);
         }
     }
 
@@ -1070,55 +1200,76 @@ impl Prefs {
         cartao(ui, "", |ui| {
             chave(ui, "Seguir \"Fixar na barra de tarefas\" do Windows", "Fixar ou desafixar um app pelo menu do Iniciar ou do Windows também muda a dock", &mut self.cfg.seguir_fixados_windows);
         });
-        let mut acao: Option<(usize, i32)> = None;
-        let n = self.cfg.fixados.len();
         let lista = self.cfg.fixados.clone();
+        let icones: Vec<Option<egui::TextureId>> = lista.iter().map(|f| if f.separador { None } else { self.icone(ui.ctx(), &f.caminho) }).collect();
+        // Chave estavel por linha (separadores tem o mesmo caminho vazio: conta as repeticoes).
+        let mut vistos: HashMap<String, usize> = HashMap::new();
+        let chaves: Vec<String> = lista
+            .iter()
+            .map(|f| {
+                let c = vistos.entry(f.caminho.clone()).or_insert(0);
+                *c += 1;
+                format!("{}#{}", f.caminho, c)
+            })
+            .collect();
+        let mut remover = None;
+        let mut mover = None;
+        let estado = &mut self.lista_fixados;
         cartao(ui, "", |ui| {
             if lista.is_empty() {
                 ui.label(RichText::new(tr("Nenhum app fixado.")).color(FRACO));
+                return;
             }
-            for (i, f) in lista.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(40.0);
-                    if f.separador {
-                        ui.label(RichText::new(tr("———  separador  ———")).color(FRACO));
-                    } else {
-                        match self.icone(ui.ctx(), &f.caminho) {
-                            Some(t) => {
-                                ui.add(egui::Image::new((t, vec2(28.0, 28.0))));
-                            }
-                            None => {
-                                ui.add_space(32.0);
-                            }
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&f.nome).color(TEXTO));
-                            ui.label(RichText::new(&f.caminho).size(11.0).color(FRACO));
-                        });
+            ui.label(RichText::new(tr("Arraste pela alça para mudar a ordem na dock.")).size(11.5).color(FRACO));
+            ui.add_space(2.0);
+            let movido = lista_arrastavel(ui, "fixados", &chaves, 48.0, 104.0, estado, |ui, i, r| {
+                let f = &lista[i];
+                let p = ui.painter();
+                let cy = r.center().y;
+                if f.separador {
+                    let x0 = r.left() + 20.0;
+                    p.line_segment([pos2(x0, cy), pos2(r.right() - 120.0, cy)], Stroke::new(1.0, Color32::from_white_alpha(40)));
+                    let t = tr("Separador");
+                    let fonte = FontId::proportional(11.5);
+                    let larg = ui.fonts_mut(|fo| fo.layout_no_wrap(t.to_string(), fonte.clone(), FRACO).size().x) + 16.0;
+                    let meio = pos2((x0 + r.right() - 120.0) / 2.0, cy);
+                    let caixa = Rect::from_center_size(meio, vec2(larg, 20.0));
+                    p.rect_filled(caixa, CornerRadius::same(10), Color32::from_rgb(40, 40, 46));
+                    p.text(meio, egui::Align2::CENTER_CENTER, t, fonte, FRACO);
+                } else {
+                    let ic = Rect::from_center_size(pos2(r.left() + 36.0, cy), vec2(28.0, 28.0));
+                    if let Some(t) = icones[i] {
+                        p.image(t, ic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if botao(ui, "Remover", false).clicked() {
-                            acao = Some((i, 0));
+                    let tx = ic.right() + 12.0;
+                    let max = r.right() - 112.0 - tx;
+                    let cortar = |s: &str, tam: f32| -> String {
+                        let fonte = FontId::proportional(tam);
+                        let mut out = s.to_string();
+                        while !out.is_empty() && ui.fonts_mut(|fo| fo.layout_no_wrap(out.clone() + "…", fonte.clone(), TEXTO).size().x) > max {
+                            out.pop();
                         }
-                        if i + 1 < n && botao(ui, "↓", false).clicked() {
-                            acao = Some((i, 1));
-                        }
-                        if i > 0 && botao(ui, "↑", false).clicked() {
-                            acao = Some((i, -1));
-                        }
-                    });
-                });
+                        if out.len() < s.len() { out + "…" } else { out }
+                    };
+                    p.text(pos2(tx, cy - 8.0), egui::Align2::LEFT_CENTER, cortar(&f.nome, 13.0), FontId::proportional(13.0), TEXTO);
+                    p.text(pos2(tx, cy + 9.0), egui::Align2::LEFT_CENTER, cortar(&f.caminho, 11.0), FontId::proportional(11.0), FRACO);
+                }
+                let br = Rect::from_min_max(pos2(r.right() - 96.0, cy - 12.0), pos2(r.right(), cy + 12.0));
+                let mut filho = ui.new_child(UiBuilder::new().id_salt(("rem", &chaves[i])).max_rect(br).layout(Layout::right_to_left(Align::Center)));
+                if botao(&mut filho, "Remover", false).clicked() {
+                    remover = Some(i);
+                }
+            });
+            if movido.is_some() {
+                mover = movido;
             }
         });
-        match acao {
-            Some((i, 0)) => {
-                self.cfg.fixados.remove(i);
-            }
-            Some((i, d)) => {
-                let j = (i as i32 + d) as usize;
-                self.cfg.fixados.swap(i, j);
-            }
-            None => {}
+        if let Some((de, para)) = mover {
+            let f = self.cfg.fixados.remove(de);
+            self.cfg.fixados.insert(para, f);
+        }
+        if let Some(i) = remover {
+            self.cfg.fixados.remove(i);
         }
     }
 
@@ -1274,23 +1425,154 @@ impl Prefs {
         }
     }
 
-    /// O Taskbar Z nao mexe mais no Explorador de Arquivos: indica o Arke, um explorador de
-    /// arquivos moderno e de codigo aberto, feito para quem quer um Explorer mais bonito.
+    fn logo_arke(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
+        if self.arte_arke.is_none() {
+            let lado = 192u32;
+            let arvore = resvg::usvg::Tree::from_str(ARKE_SVG, &resvg::usvg::Options::default()).ok()?;
+            let mut px = resvg::tiny_skia::Pixmap::new(lado, lado)?;
+            let k = lado as f32 / arvore.size().width().max(arvore.size().height());
+            resvg::render(&arvore, resvg::tiny_skia::Transform::from_scale(k, k), &mut px.as_mut());
+            let img = ColorImage::from_rgba_premultiplied([lado as usize, lado as usize], px.data());
+            self.arte_arke = Some(ctx.load_texture("arke", img, TextureOptions::LINEAR));
+        }
+        self.arte_arke.as_ref().map(|t| t.id())
+    }
+
+    /// Ilustracao de uma janela do Arke: abas verticais, lista de arquivos e painel de previa.
+    /// Os arquivos "chegam" um a um, como numa pasta abrindo na hora.
+    fn janela_arke(ui: &mut egui::Ui) {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), Sense::hover());
+        let p = ui.painter();
+        let terracota = rgb(ARKE_COR);
+        p.rect_filled(r.translate(vec2(0.0, 4.0)).expand(2.0), CornerRadius::same(18), Color32::from_black_alpha(40));
+        p.rect_filled(r, CornerRadius::same(16), Color32::from_rgb(30, 30, 34));
+        p.rect_stroke(r, CornerRadius::same(16), Stroke::new(1.0, Color32::from_white_alpha(24)), StrokeKind::Inside);
+        // Barra de titulo: busca no meio e os botoes do Windows a direita.
+        let topo = Rect::from_min_size(r.min, vec2(r.width(), 32.0));
+        let busca = Rect::from_center_size(pos2(topo.center().x, topo.center().y + 2.0), vec2((r.width() * 0.32).min(220.0), 16.0));
+        p.rect_filled(busca, CornerRadius::same(8), Color32::from_white_alpha(14));
+        p.circle_stroke(pos2(busca.left() + 10.0, busca.center().y), 3.5, Stroke::new(1.2, FRACO));
+        for (k, x) in [r.right() - 64.0, r.right() - 42.0, r.right() - 20.0].iter().enumerate() {
+            let c = pos2(*x, topo.center().y);
+            match k {
+                0 => {
+                    p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], Stroke::new(1.0, FRACO));
+                }
+                1 => {
+                    p.rect_stroke(Rect::from_center_size(c, vec2(8.0, 8.0)), CornerRadius::same(1), Stroke::new(1.0, FRACO), StrokeKind::Inside);
+                }
+                _ => {
+                    p.line_segment([c - vec2(4.0, 4.0), c + vec2(4.0, 4.0)], Stroke::new(1.0, FRACO));
+                    p.line_segment([c + vec2(-4.0, 4.0), c + vec2(4.0, -4.0)], Stroke::new(1.0, FRACO));
+                }
+            }
+        }
+        // Abas verticais.
+        let lado = Rect::from_min_max(pos2(r.left() + 8.0, topo.bottom()), pos2(r.left() + 120.0, r.bottom() - 8.0));
+        for (i, larg) in [0.8f32, 0.6, 0.7, 0.5].iter().enumerate() {
+            let a = Rect::from_min_size(pos2(lado.left(), lado.top() + i as f32 * 28.0), vec2(lado.width(), 24.0));
+            if i == 0 {
+                p.rect_filled(a, CornerRadius::same(8), terracota.gamma_multiply(0.35));
+            }
+            p.rect_filled(Rect::from_center_size(pos2(a.left() + 14.0, a.center().y), vec2(12.0, 10.0)), CornerRadius::same(2), if i == 0 { terracota } else { Color32::from_gray(110) });
+            p.rect_filled(Rect::from_min_size(pos2(a.left() + 26.0, a.center().y - 3.0), vec2((a.width() - 36.0) * larg, 6.0)), CornerRadius::same(3), Color32::from_white_alpha(if i == 0 { 120 } else { 50 }));
+        }
+        // Previa a direita.
+        let previa = Rect::from_min_max(pos2(r.right() - (r.width() * 0.26).min(180.0), topo.bottom()), pos2(r.right() - 8.0, r.bottom() - 8.0));
+        p.rect_filled(previa, CornerRadius::same(8), Color32::from_white_alpha(8));
+        let foto = Rect::from_min_size(previa.min + vec2(8.0, 8.0), vec2(previa.width() - 16.0, previa.height() * 0.55));
+        p.rect_filled(foto, CornerRadius::same(4), terracota.gamma_multiply(0.55));
+        p.circle_filled(pos2(foto.right() - 16.0, foto.top() + 14.0), 6.0, Color32::from_rgb(0xF5, 0xC2, 0x6B));
+        for k in 0..2 {
+            p.rect_filled(Rect::from_min_size(pos2(foto.left(), foto.bottom() + 10.0 + k as f32 * 12.0), vec2(foto.width() * (0.8 - k as f32 * 0.3), 6.0)), CornerRadius::same(3), Color32::from_white_alpha(50));
+        }
+        // Arquivos: entram em cascata e repetem a cada 6 s.
+        let lista = Rect::from_min_max(pos2(lado.right() + 12.0, topo.bottom()), pos2(previa.left() - 12.0, r.bottom() - 8.0));
+        let t = (ui.input(|i| i.time) as f32) % 6.0;
+        for i in 0..6 {
+            let f = ((t - i as f32 * 0.08) / 0.3).clamp(0.0, 1.0);
+            let y = lista.top() + i as f32 * 22.0 + (1.0 - f) * 6.0;
+            let a = (255.0 * f) as u8;
+            let linha = Rect::from_min_size(pos2(lista.left(), y), vec2(lista.width(), 20.0));
+            if i == 2 {
+                p.rect_filled(linha, CornerRadius::same(6), terracota.gamma_multiply(0.25 * f));
+            }
+            let pasta = i % 3 != 2;
+            p.rect_filled(Rect::from_center_size(pos2(linha.left() + 12.0, linha.center().y), vec2(12.0, 10.0)), CornerRadius::same(2), if pasta { Color32::from_rgba_unmultiplied(0xF5, 0xB7, 0x4A, a) } else { Color32::from_rgba_unmultiplied(160, 170, 190, a) });
+            p.rect_filled(Rect::from_min_size(pos2(linha.left() + 26.0, linha.center().y - 3.0), vec2(lista.width() * [0.45, 0.6, 0.35, 0.5, 0.4, 0.55][i], 6.0)), CornerRadius::same(3), Color32::from_white_alpha((90.0 * f) as u8));
+            p.rect_filled(Rect::from_min_size(pos2(linha.right() - 40.0, linha.center().y - 3.0), vec2(32.0, 6.0)), CornerRadius::same(3), Color32::from_white_alpha((35.0 * f) as u8));
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(33));
+    }
+
+    /// O Taskbar Z nao mexe no Explorador de Arquivos: indica o Arke, um explorador de arquivos
+    /// moderno e de codigo aberto (projeto independente, de Koimsurai).
     fn pagina_explorer(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new(tr("Para um Explorador de Arquivos moderno, rápido e bonito, recomendamos o Arke: um projeto de código aberto, separado do Taskbar Z, que combina com a barra e a dock.")).color(FRACO));
-        cartao(ui, "Arke", |ui| {
+        let logo = self.logo_arke(ui.ctx());
+        cartao(ui, "", |ui| {
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
+                if let Some(l) = logo {
+                    ui.add(egui::Image::new((l, vec2(64.0, 64.0))));
+                }
+                ui.add_space(4.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(RichText::new(tr("Explorador de arquivos para Windows")).family(forte()).color(TEXTO));
-                    ui.label(RichText::new(tr("Abas, visualização rápida, temas e busca instantânea. Feito em Rust, por Koimsurai.")).size(11.5).color(FRACO));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if botao(ui, "Baixar o Arke", true).clicked() {
-                        win::abrir(ARKE);
-                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Arke").family(forte()).size(22.0).color(TEXTO));
+                    ui.label(RichText::new(tr("Um explorador de arquivos para Windows que nunca trava.")).color(TEXTO));
+                    ui.label(RichText::new(tr("Projeto independente de Koimsurai · código aberto (AGPL-3.0) · grátis, sem anúncios nem telemetria")).size(11.0).color(FRACO));
                 });
             });
+            ui.add_space(8.0);
+            Self::janela_arke(ui);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if botao(ui, "Baixar o Arke", true).clicked() {
+                    win::abrir(ARKE_DOWNLOAD);
+                }
+                if botao(ui, "Ver no GitHub", false).clicked() {
+                    win::abrir(ARKE);
+                }
+            });
+            ui.add_space(4.0);
+        });
+        cartao(ui, "Por que o Arke", |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (titulo, txt) in [
+                ("Nunca trava", "Listar, ordenar, miniaturas, buscas e cópias rodam por trás. Uma pasta com 100 mil arquivos ou uma rede fora do ar não congela a janela."),
+                ("Acha qualquer arquivo na hora", "Mantém um índice dos nomes de todos os discos e mostra os resultados enquanto você digita."),
+                ("Muitas pastas ao mesmo tempo", "Abas numa barra lateral, áreas de trabalho e tela dividida em dois painéis."),
+                ("Espiar com a barra de espaço", "Imagens, PDF, Office, vídeos, áudio, código e arquivos compactados, sem abrir outro programa."),
+                ("Seguro com o seu Windows", "Não muda nada no sistema sem você pedir; extensões de outros programas rodam em outro processo."),
+            ] {
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                    ui.painter().circle_filled(r.center(), 3.0, rgb(ARKE_COR));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new(tr(titulo)).family(forte()).color(TEXTO));
+                        ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
+                    });
+                });
+            }
+        });
+        cartao(ui, "Em números", |ui| {
+            ui.horizontal(|ui| {
+                let larg = ((ui.available_width() - 16.0) / 3.0).floor();
+                for (valor, txt) in [("0,7 s", "para abrir uma pasta com 100 mil arquivos"), ("0,2 s", "para mandar 20 mil arquivos à Lixeira (Explorador: 47 s)"), ("10 s", "para indexar um disco com 4 milhões de arquivos")] {
+                    let (r, _) = ui.allocate_exact_size(vec2(larg, 72.0), Sense::hover());
+                    let p = ui.painter();
+                    p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha(8));
+                    p.text(pos2(r.left() + 12.0, r.top() + 22.0), egui::Align2::LEFT_CENTER, tr(valor), FontId::new(20.0, forte()), rgb([0xF0, 0x8A, 0x5D]));
+                    let galeria = ui.fonts_mut(|f| f.layout(tr(txt).to_string(), FontId::proportional(11.0), FRACO, larg - 24.0));
+                    p.galley(pos2(r.left() + 12.0, r.top() + 38.0), galeria, FRACO);
+                }
+            });
+            ui.label(RichText::new(tr("Medições publicadas pelo próprio projeto Arke.")).size(10.5).color(FRACO));
+        });
+        cartao(ui, "Com o Taskbar Z", |ui| {
+            ui.label(RichText::new(tr("O Taskbar Z cuida da barra de menus e da dock; o Arke cuida das pastas. Nas configurações do Arke dá para fazer as pastas abrirem nele no lugar do Explorador de Arquivos. O Arke não é feito pela equipe do Taskbar Z.")).size(12.0).color(FRACO));
         });
     }
 
@@ -1511,10 +1793,10 @@ const TUTORIAL: [(&str, [u8; 3], &str, &str); 7] = [
     ("", [0x0A, 0x84, 0xFF], "Bem-vindo ao Taskbar Z", "Uma barra de menus no topo e uma dock embaixo, em vidro Liquid Glass, no lugar da barra de tarefas do Windows. Em um minuto você conhece o principal — ou pule e explore sozinho."),
     ("list", [0x5E, 0x5C, 0xE6], "Barra de menus", "O Z abre o menu do sistema; ao lado ficam o app em foco e os menus dele. Com um menu aberto, passar o mouse por outro item troca de menu, e parar o mouse no relógio mostra o calendário."),
     ("squares-four", [0x30, 0xB0, 0xC7], "Dock", "Clique para abrir ou alternar apps. Arraste para reordenar, arraste para fora para desafixar e solte arquivos nela para fixar. Parar o mouse num app aberto mostra as miniaturas das janelas."),
-    ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Ícones de status", "Rede (com botão para ligar e desligar), monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Escolha quais aparecem em Barra de Menus."),
-    ("folder-simple", [0x1E, 0x9B, 0xF0], "Explorador de arquivos", "Quer um Explorador mais moderno? Em Explorer indicamos o Arke, um explorador de arquivos de código aberto que combina com a barra e a dock."),
+    ("sliders-horizontal", [0xFF, 0x9F, 0x0A], "Ícones de status", "Rede, monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Em Barra de Menus você escolhe quais aparecem e, arrastando, a ordem."),
+    ("folder-simple", ARKE_COR, "Arke", "Quer um explorador de arquivos mais moderno? Na página Arke indicamos o Arke: um projeto independente, de código aberto, rápido e bonito, que combina com a barra e a dock."),
     ("cursor", [0x0E, 0x7C, 0x70], "Mouse Hider", "Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora."),
-    ("gear-six", [0x8E, 0x8E, 0x93], "Tudo seguro", "Para voltar à barra do Windows: botão direito na barra → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica."),
+    ("gear-six", [0x8E, 0x8E, 0x93], "Tudo seguro", "Para voltar à barra do Windows: clique no Z → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica."),
 ];
 
 /// Abre o formulario de issue do repositorio no navegador, com versao do Taskbar Z e do

@@ -82,6 +82,7 @@ impl App {
             // O que e do proprio Taskbar Z fica num grupo so dele.
             Item::com_icone("Preferências do Taskbar Z…", Cmd::Preferencias, "sliders"),
             Item::com_icone("Reiniciar o Taskbar Z", Cmd::ReiniciarShell, "arrows-clockwise"),
+            Item::com_icone("Sair do Taskbar Z", Cmd::Sair, "x-circle"),
             sep(),
             Item::com_icone("Suspender", Cmd::Dormir, "moon"),
             Item::com_icone("Reiniciar…", Cmd::Reiniciar, "arrow-clockwise"),
@@ -103,9 +104,6 @@ impl App {
             Item::acao_se("Mostrar Barra do Windows", Cmd::BarraWindows(true), escondida),
             Item::acao_se("Ocultar Barra do Windows", Cmd::BarraWindows(false), !escondida),
             Item::acao("Mostrar Área de Trabalho", Cmd::MostrarDesktop),
-            sep(),
-            Item::acao("Reiniciar o Taskbar Z", Cmd::ReiniciarShell),
-            Item::acao("Sair do Taskbar Z", Cmd::Sair),
         ]
     }
 
@@ -414,16 +412,7 @@ impl App {
         vec![
             Item::Destaque {
                 grande: format!("{:02}:{:02}", t.wHour, t.wMinute),
-                pequeno: {
-                    let mes = crate::i18n::tr(super::popup::MESES[(t.wMonth as usize + 11) % 12]);
-                    // Ingles: "Thursday, December 10, 2026" (mes antes do dia, com maiuscula).
-                    let mes = if crate::i18n::tr("Janeiro") == "January" { mes.to_string() } else { mes.to_lowercase() };
-                    if crate::i18n::tr("Janeiro") == "January" {
-                        crate::i18n::trf("{}, {} de {} de {}", &[&semana, &mes, &t.wDay, &t.wYear])
-                    } else {
-                        crate::i18n::trf("{}, {} de {} de {}", &[&semana, &t.wDay, &mes, &t.wYear])
-                    }
-                },
+                pequeno: crate::i18n::data_longa(semana, t.wDay, t.wMonth, t.wYear),
             },
             Item::Bloco(vec![Item::Calendario { ano, mes, hoje }]),
             Item::Linha(vec![

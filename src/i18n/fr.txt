@@ -1,0 +1,385 @@
+# Français (fr): "numero<TAB>traducao" dos numeros de chaves.txt. Faltando = ingles.
+1	Général
+2	Apparence
+3	Barre des menus
+4	Dock
+5	Apps épinglées
+6	Écrans
+8	À propos
+9	Extras
+10	version {}
+11	Démarrage
+12	Ouvrir avec Windows
+13	Entrée dans HKCU\…\Run, pour votre utilisateur uniquement
+14	Démarrer réduit
+15	Au lancement, seules la barre et le dock apparaissent, sans cette fenêtre
+16	Langue
+17	Langue de l’interface
+18	« Suivre Windows » utilise la langue d’affichage du système
+22	Barre des tâches de Windows
+23	Masquer la barre des tâches de Windows
+24	Restaurée à la fermeture de Taskbar Z (même après un plantage)
+25	Sauvegarde des réglages
+26	Exporter…
+27	Importer…
+28	Ouvrir les sauvegardes
+29	Configuration de Taskbar Z
+30	Réglages exportés.
+31	Impossible d’exporter : {}
+32	Réglages importés et appliqués.
+33	Impossible d’importer : {}
+34	Afficher le tutoriel
+35	Redémarrer Taskbar Z
+36	Ouvrir le dossier de configuration
+37	Rétablir les valeurs par défaut
+38	Service Windows
+39	Lancer en tant que service
+40	En cours
+41	Arrêté
+42	Démarrage
+43	Arrêt
+44	En pause
+45	Installé · {}
+46	Non installé
+47	Supprimer le service
+48	Installer le service
+49	Rouvre Taskbar Z à chaque connexion, avant l’apparition du bureau
+50	S’il se ferme par erreur, il revient tout seul en quelques secondes
+51	Installer ou supprimer demande une fois les droits d’administrateur
+52	Avec le service installé, « Ouvrir avec Windows » peut rester désactivé.
+53	Confirmez la demande d’administrateur de Windows.
+54	Mode de couleur de l’interface
+55	Clair
+56	Sombre
+58	Suivre Windows
+59	Liquid Glass
+60	Flou d’arrière-plan
+61	Vrai flou de Windows derrière le verre (DWM)
+62	Transparence du verre
+63	Éclat des bords
+64	Teinte du verre
+65	Couleur mélangée au verre
+66	Intensité de la teinte
+67	Couleur d’accent
+68	Sélection dans les menus et commandes activées
+69	Animations
+70	Loupe, glissement du masquage automatique et apparition des menus
+71	Afficher sur
+72	Avec « Choisis », cochez les écrans dans la page Écrans
+73	Tous
+74	Principal
+75	Choisis
+76	Comportement
+77	Fixe réserve de la place ; Superposée reste au-dessus des fenêtres
+78	Fixe
+79	Masquage auto.
+80	Superposée
+81	Barre des menus
+82	Afficher la barre des menus
+83	Style
+84	Pleine largeur
+85	Flottante
+86	Hauteur
+87	Taille du texte
+88	Masquer avec une app en plein écran
+89	Les jeux et vidéos en plein écran masquent la barre
+90	Menus de l’app
+91	Afficher les menus de l’app active
+92	Fichier, Édition, Affichage, Fenêtre, Aide
+93	Utiliser le menu natif s’il existe
+94	Les apps Win32 classiques (ancien Bloc-notes, MMC…) affichent leurs vrais menus
+95	Icônes d’état
+96	Réseau
+97	Écrans et luminosité
+98	Alimentation
+99	Son
+100	Faites tourner la molette sur l’icône pour changer le volume
+101	Zone de notification
+102	Langue du clavier
+103	Centre de contrôle
+104	Horloge
+105	24 heures
+106	Afficher les secondes
+107	Afficher la date
+108	Afficher le jour de la semaine
+109	Afficher le dock
+110	Position à l’écran
+111	Gauche
+112	En bas
+113	Droite
+114	Seulement les fenêtres de cet écran
+115	Avec plusieurs écrans, chaque dock montre les apps ouvertes sur son propre écran
+116	Taille et loupe
+117	Taille des icônes
+118	Agrandissement (loupe)
+119	Agrandissement maximal
+120	Espace entre les icônes
+121	Distance du bord
+122	Arrondi
+123	Contenu
+124	Bouton Démarrer
+125	Apps ouvertes non épinglées
+126	Corbeille
+127	Indicateur d’app ouverte
+128	Nom de l’app au survol
+129	Désactivez pour masquer l’étiquette du nom au-dessus de l’icône
+130	Titre des fenêtres sur les miniatures
+131	Nom de la fenêtre au-dessus de chaque miniature en direct
+132	Verrouiller le glissement des icônes
+133	Cliquer sur l’app active la réduit
+134	Délai d’affichage
+135	Délai de masquage
+136	Souris sur le bord haut jusqu’à ce que la barre descende
+137	Souris ailleurs jusqu’à ce que la barre remonte
+138	Souris sur le bord jusqu’à ce que le dock apparaisse
+139	Souris ailleurs jusqu’à ce que le dock disparaisse
+140	Faites glisser par la poignée pour changer l’ordre dans la barre (de haut en bas = de gauche à droite).
+141	Participer aux versions de test (RC)
+142	Recevez les versions candidates avant tout le monde. Elles peuvent avoir des bugs ; désactiver vous ramène à la prochaine version stable
+143	version de test
+144	Ajouter une app…
+145	Apps et raccourcis
+146	Tous les fichiers
+147	Aucune app épinglée.
+148	———  séparateur  ———
+149	Retirer
+150	Choisissez un écran pour décider s’il affiche la barre des menus et le dock.
+151	  ·  écran principal
+152	échelle
+153	Barre des menus sur cet écran
+154	Dock sur cet écran
+155	Sur tous les écrans
+156	Chaque dock ne montre que les fenêtres de son propre écran
+157	Masque le curseur après quelques secondes d’inactivité et le rend au premier mouvement.
+158	Masquer le curseur immobile
+159	Masquer après
+160	Curseur masqué
+161	Masquage dans
+162	Raccourci global
+163	Masquer maintenant
+164	Nécessite Ctrl, Alt ou Maj
+165	Appuyez sur le raccourci…
+168	Télécharger Arke
+169	Version {}
+170	Barre des menus + dock en Liquid Glass pour Windows 11, écrits en Rust.
+171	Mises à jour
+172	Téléchargement de {}… {} sur {} Mo
+173	Téléchargement de {}…
+174	Installation de {}… Taskbar Z se ferme et se rouvre tout seul.
+175	{} installée. Réouverture…
+176	Mettre à jour automatiquement
+177	Cherche de nouvelles versions sur GitHub et les installe tout seul
+178	Version installée
+179	Installer {}
+180	Rechercher des mises à jour
+181	Recherche…
+182	Vous avez déjà la dernière version.
+183	Version {} disponible.
+184	Recherche impossible : {}
+185	Aide
+186	Un problème ?
+187	Ouvre un ticket sur le GitHub du projet, avec la version déjà remplie
+188	Signaler un bug
+189	Fichiers
+190	Réglages : {}
+191	Journal : {}
+192	Passer
+193	Commencer
+194	Suivant
+195	Retour
+196	Bienvenue dans Taskbar Z
+198	Tout est sûr
+199	À propos de ce PC
+200	Paramètres système…
+201	Microsoft Store…
+202	Gestionnaire des tâches…
+203	Préférences de Taskbar Z…
+204	Suspendre
+205	Redémarrer…
+206	Éteindre…
+207	Verrouiller l’écran
+208	Se déconnecter…
+209	À propos de Taskbar Z
+210	Préférences…
+211	Vider la corbeille
+212	Afficher la barre des tâches de Windows
+213	Masquer la barre des tâches de Windows
+214	Afficher le bureau
+215	Quitter Taskbar Z
+216	Nouvelle fenêtre
+217	Ouvrir l’emplacement du fichier
+218	Enregistrer
+219	Imprimer…
+220	Fermer la fenêtre
+221	Quitter {}
+222	Annuler
+223	Rétablir
+224	Couper
+225	Copier
+226	Coller
+227	Tout sélectionner
+228	Rechercher…
+229	Emoji et symboles
+230	Plein écran
+231	Zoom avant
+232	Zoom arrière
+233	Taille réelle
+234	Actualiser
+235	Réduire
+236	Agrandir / Restaurer
+237	Toujours au premier plan
+238	Vue des tâches
+239	Aide de {}
+240	Fichier
+241	Édition
+242	Affichage
+243	Fenêtre
+244	Réseau désactivé
+245	Pas de connexion
+246	Pas d’Internet
+247	Pas d’IPv4
+248	Désactivé
+249	Activé
+250	Paramètres réseau…
+251	Luminosité via DDC/CI indisponible
+252	Projeter
+253	Écran du PC uniquement
+254	Dupliquer
+255	Étendre
+256	Deuxième écran uniquement
+257	Mode sombre
+258	Paramètres d’affichage…
+259	Batterie {} %
+260	Branché
+261	Sur batterie
+262	Paramètres d’alimentation…
+263	Sortie
+264	Mélangeur de volume…
+265	Paramètres du son…
+266	Aucune app dans la zone de notification
+267	Icônes de la zone de notification…
+268	App introuvable
+269	Ouvrir
+270	Quitter
+271	Forcer à quitter
+272	Afficher emoji et symboles
+273	Afficher le clavier visuel
+274	Paramètres du clavier…
+275	Masquer le curseur immobile
+276	Après {} s sans bouger
+277	Raccourci pour masquer tout de suite : {}
+278	Préférences de Mouse Hider…
+279	Activé
+280	Désactivé
+281	Déconnecté
+282	Bluetooth
+283	Appareils
+284	Point d’accès
+285	Configurer
+286	Ne pas déranger
+287	Notifications
+288	Tâches
+289	Projeter
+290	Écran
+291	Préférences
+292	Calendrier
+293	Date et heure
+294	Verrouiller le glissement des icônes
+295	Retirer le séparateur
+296	Relancer
+297	Exécuter en tant qu’administrateur
+298	Options
+299	Ajouter un séparateur après
+300	Menu du programme
+301	Retirer du dock
+302	Garder dans le dock
+303	Ajouter un séparateur
+304	Démarrer
+305	Séparateur
+306	Réduite
+307	Forcer à quitter
+308	Fermer {} maintenant ? Les données non enregistrées seront perdues.
+309	Redémarrer
+310	Redémarrer l’ordinateur maintenant ?
+311	Éteindre
+312	Éteindre l’ordinateur maintenant ?
+313	Taskbar Z — Préférences
+314	Service Taskbar Z installé et démarré.
+315	Service Taskbar Z supprimé.
+316	Désinstaller Taskbar Z
+317	Supprimer Taskbar Z de cet ordinateur ? La barre des tâches de Windows redevient normale.
+318	Ça n’a pas marché : {}
+319	Sécurité Windows
+320	Suivre « Épingler à la barre des tâches » de Windows
+321	Épingler ou désépingler une app depuis le menu Démarrer ou ailleurs dans Windows modifie aussi le dock
+322	Dimanche
+323	Lundi
+324	Mardi
+325	Mercredi
+326	Jeudi
+327	Vendredi
+328	Samedi
+330	Janvier
+331	Février
+332	Mars
+333	Avril
+334	Mai
+335	Juin
+336	Juillet
+337	Août
+338	Septembre
+339	Octobre
+340	Novembre
+341	Décembre
+342	dim.
+343	lun.
+344	mar.
+345	mer.
+346	jeu.
+347	ven.
+348	sam.
+349	janv.
+350	févr.
+351	mars
+352	avr.
+353	mai
+354	juin
+355	juil.
+356	août
+357	sept.
+358	oct.
+359	nov.
+360	déc.
+362	Faites glisser des fichiers depuis l’Explorateur sur le dock pour les épingler. Séparateurs : clic droit sur le dock. Ici vous réordonnez et retirez.
+363	Faites glisser par la poignée pour changer l’ordre dans le dock.
+364	Une barre des menus en haut et un dock en bas, en Liquid Glass, à la place de la barre des tâches de Windows. En une minute vous connaissez l’essentiel — ou passez et explorez seul.
+365	Le Z ouvre le menu système ; à côté se trouvent l’app active et ses menus. Menu ouvert, survoler un autre élément change de menu, et s’arrêter sur l’horloge affiche le calendrier.
+366	Cliquez pour ouvrir ou changer d’app. Glissez pour réordonner, glissez dehors pour désépingler et déposez des fichiers pour les épingler. S’arrêter sur une app ouverte montre les miniatures de ses fenêtres.
+367	Réseau, écrans et luminosité, alimentation, son (molette pour le volume), zone de notification et Centre de contrôle. Dans Barre des menus vous choisissez lesquelles s’affichent et, en les faisant glisser, leur ordre.
+368	Envie d’un explorateur de fichiers plus moderne ? Dans la page Arke nous recommandons Arke : un projet indépendant, open source, rapide et beau, assorti à la barre et au dock.
+369	Masque le curseur immobile après quelques secondes et le rend au premier mouvement. Désactivé au départ ; activez-le dans Mouse Hider et choisissez un raccourci pour le masquer tout de suite.
+370	Pour revenir à la barre des tâches de Windows : cliquez sur le Z → Quitter Taskbar Z. Vos réglages sont sauvegardés automatiquement et exportables dans Général, où se trouve aussi ce tutoriel.
+371	Un explorateur de fichiers pour Windows qui ne se fige jamais.
+372	Projet indépendant de Koimsurai · open source (AGPL-3.0) · gratuit, sans publicité ni télémétrie
+373	Voir sur GitHub
+374	Pourquoi Arke
+375	Ne se fige jamais
+376	Liste, tri, miniatures, recherches et copies tournent en arrière-plan. Un dossier de 100 000 fichiers ou un partage réseau hors ligne ne fige pas la fenêtre.
+377	Trouve n’importe quel fichier instantanément
+378	Garde un index des noms de fichiers de tous les disques et affiche les résultats pendant la saisie.
+379	Beaucoup de dossiers à la fois
+380	Onglets dans une barre latérale, espaces de travail et vue partagée en deux volets.
+381	Aperçu avec la barre d’espace
+382	Images, PDF, Office, vidéo, audio, code et archives, sans ouvrir d’autre programme.
+383	Sûr pour votre Windows
+384	Ne modifie rien dans le système sans votre accord ; les extensions d’autres programmes tournent dans un processus séparé.
+385	En chiffres
+386	0,7 s
+387	0,2 s
+388	pour ouvrir un dossier de 100 000 fichiers
+389	pour envoyer 20 000 fichiers à la corbeille (Explorateur : 47 s)
+390	pour indexer un disque de 4 millions de fichiers
+391	Mesures publiées par le projet Arke lui-même.
+392	Avec Taskbar Z
+393	Taskbar Z s’occupe de la barre des menus et du dock ; Arke, de vos dossiers. Dans les réglages d’Arke, vous pouvez faire s’ouvrir les dossiers dans Arke au lieu de l’Explorateur de fichiers. Arke n’est pas fait par l’équipe de Taskbar Z.
+394	Vos réglages sont dans %AppData%\TaskbarZ, hors du dossier du programme : les mises à jour ne les effacent jamais. Avant qu’une nouvelle version écrive la configuration, une copie de la précédente est gardée dans backups.

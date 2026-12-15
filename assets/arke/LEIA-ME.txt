@@ -1,0 +1,3 @@
+arke.svg: logo do Arke (https://github.com/Koimsurai/Arke), de Koimsurai, licenca AGPL-3.0.
+Copiado sem alteracoes de crates/app/assets/brand/arke.svg, so para a pagina "Arke" das
+Preferencias apontar o projeto. O Arke e um projeto independente, sem ligacao com o Taskbar Z.

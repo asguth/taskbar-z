@@ -620,7 +620,7 @@ fn calendario(ctx: &mut Ctx, ano: i32, mes: u32, hoje: (i32, u32, u32), x: f32, 
     if s_hoje {
         gfx::gota(p, r_mes, 8.0 * s, e, 0.5);
     }
-    gfx::texto(p, Fonte::Seminegrito, 15.0 * s, x + 8.0 * s, y + cab / 2.0, e.texto(), &format!("{} {}", crate::i18n::tr(MESES[(mes - 1) as usize]), ano));
+    gfx::texto(p, Fonte::Seminegrito, 15.0 * s, x + 8.0 * s, y + cab / 2.0, e.texto(), &crate::i18n::mes_ano(mes, ano));
     for (r, sob, nome) in [(ant, s_ant, "caret-left"), (prox, s_prox, "caret-right")] {
         if sob {
             gfx::gota(p, r, bt / 2.0, e, 1.0);

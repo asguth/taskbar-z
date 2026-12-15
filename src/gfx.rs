@@ -62,6 +62,36 @@ thread_local! {
     static CACHE: RefCell<HashMap<(Fonte, char, u32), std::rc::Rc<Glifo>>> = RefCell::new(HashMap::new());
 }
 
+/// Fontes de reserva para o que o Segoe UI nao desenha, carregadas so quando aparecer o
+/// primeiro caractere que precise delas (as CJK tem 10-20 MB).
+const RESERVAS: [&[&str]; 6] = [&["YuGothM.ttc", "meiryo.ttc"], &["msyh.ttc"], &["msjh.ttc"], &["malgun.ttf"], &["LeelawUI.ttf"], &["seguisym.ttf"]];
+
+fn reserva(n: usize) -> Option<&'static Font> {
+    static R: [OnceLock<Option<Font>>; 6] = [const { OnceLock::new() }; 6];
+    R[n].get_or_init(|| carregar(RESERVAS[n])).as_ref()
+}
+
+/// A fonte que desenha `c`: a pedida, se tiver o glifo; senao a reserva da escrita dele.
+fn fonte_para(f: Fonte, c: char) -> &'static Font {
+    let base = fonte(f);
+    if c.is_ascii() || f == Fonte::Icone || base.lookup_glyph_index(c) != 0 {
+        return base;
+    }
+    let u = c as u32;
+    let ordem: &[usize] = match u {
+        0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F => &[3, 1],
+        0x0E00..=0x0E7F => &[4],
+        0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x20000..=0x2FFFF => match crate::i18n::idioma_atual() {
+            crate::i18n::Idioma::Japones => &[0, 1, 2],
+            crate::i18n::Idioma::ChinesTradicional => &[2, 1, 0],
+            crate::i18n::Idioma::Coreano => &[3, 1, 0],
+            _ => &[1, 2, 0],
+        },
+        _ => &[5, 1, 3, 4],
+    };
+    ordem.iter().filter_map(|&n| reserva(n)).find(|fo| fo.lookup_glyph_index(c) != 0).unwrap_or(base)
+}
+
 fn glifo(f: Fonte, c: char, px: f32) -> std::rc::Rc<Glifo> {
     let chave = (f, c, (px * 4.0) as u32);
     CACHE.with(|cache| {
@@ -69,20 +99,22 @@ fn glifo(f: Fonte, c: char, px: f32) -> std::rc::Rc<Glifo> {
         if cache.len() > 4000 {
             cache.clear();
         }
-        cache.entry(chave).or_insert_with(|| std::rc::Rc::new(fonte(f).rasterize(c, px))).clone()
+        cache.entry(chave).or_insert_with(|| std::rc::Rc::new(fonte_para(f, c).rasterize(c, px))).clone()
     })
 }
 
 pub fn medir(f: Fonte, px: f32, s: &str) -> f32 {
-    let fo = fonte(f);
     let mut w = 0.0;
-    let mut ant: Option<char> = None;
+    let mut ant: Option<(char, *const Font)> = None;
     for c in s.chars() {
-        if let Some(a) = ant {
+        let fo = fonte_para(f, c);
+        if let Some((a, fa)) = ant
+            && std::ptr::eq(fa, fo)
+        {
             w += fo.horizontal_kern(a, c, px).unwrap_or(0.0);
         }
         w += fo.metrics(c, px).advance_width;
-        ant = Some(c);
+        ant = Some((c, fo));
     }
     w
 }
@@ -107,10 +139,13 @@ pub fn texto(pix: &mut Pixmap, f: Fonte, px: f32, x: f32, cy: f32, cor: Color, s
     // Para icones, centraliza pela caixa do glifo; para texto, pela altura de maiusculas.
     let base = if f == Fonte::Icone { cy + px / 2.0 } else { cy + (asc + desc) / 2.0 };
     let mut pen = x;
-    let mut ant: Option<char> = None;
+    let mut ant: Option<(char, *const Font)> = None;
     for c in s.chars() {
-        if let Some(a) = ant {
-            pen += fo.horizontal_kern(a, c, px).unwrap_or(0.0);
+        let fc = fonte_para(f, c);
+        if let Some((a, fa)) = ant
+            && std::ptr::eq(fa, fc)
+        {
+            pen += fc.horizontal_kern(a, c, px).unwrap_or(0.0);
         }
         let g = glifo(f, c, px);
         let (m, cov) = (&g.0, &g.1);
@@ -118,7 +153,7 @@ pub fn texto(pix: &mut Pixmap, f: Fonte, px: f32, x: f32, cy: f32, cor: Color, s
         let gy = (base - m.height as f32 - m.ymin as f32).round() as i32;
         misturar(pix, gx, gy, m.width, m.height, cov, cor);
         pen += m.advance_width;
-        ant = Some(c);
+        ant = Some((c, fc));
     }
     pen - x
 }
@@ -258,6 +293,13 @@ pub fn contorno(pix: &mut Pixmap, r: Rect, raio: f32, largura: f32, cor: Color) 
 pub fn circulo(pix: &mut Pixmap, cx: f32, cy: f32, raio: f32, cor: Color) {
     if let Some(r) = ret(cx - raio, cy - raio, raio * 2.0, raio * 2.0) {
         encher(pix, r, raio, cor);
+    }
+}
+
+/// Circulo so de contorno (ondas da rede).
+pub fn anel(pix: &mut Pixmap, cx: f32, cy: f32, raio: f32, largura: f32, cor: Color) {
+    if let Some(r) = ret(cx - raio, cy - raio, raio * 2.0, raio * 2.0) {
+        contorno(pix, r, raio, largura, cor);
     }
 }
 

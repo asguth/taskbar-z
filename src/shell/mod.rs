@@ -712,7 +712,7 @@ impl App {
             r += " ";
         }
         if b.relogio_data {
-            r += &crate::i18n::trf("{} de {}  ", &[&t.wDay, &crate::i18n::tr(MESES[(t.wMonth as usize + 11) % 12])]);
+            r += &crate::i18n::data_curta(t.wDay, t.wMonth);
         }
         let (h, ampm) = if b.relogio_24h { (t.wHour, "") } else { ((t.wHour + 11) % 12 + 1, if t.wHour < 12 { " AM" } else { " PM" }) };
         r += &if b.relogio_segundos { format!("{h:02}:{:02}:{:02}{ampm}", t.wMinute, t.wSecond) } else { format!("{h:02}:{:02}{ampm}", t.wMinute) };
@@ -950,7 +950,7 @@ impl App {
 
     /// Algo se mexendo? Entao o laco roda no ritmo do monitor; senao, dorme.
     fn animando(&self) -> bool {
-        self.barras.iter().any(|b| (b.oculta - if b.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001 || b.mudanca.is_some() || !b.surgindo.is_empty())
+        self.barras.iter().any(|b| (b.oculta - if b.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001 || b.mudanca.is_some() || !b.surgindo.is_empty() || b.animando())
             || self.docks.iter().any(|d| {
                 (d.oculta - if d.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001
                     || d.mudanca.is_some()
@@ -1098,7 +1098,8 @@ impl App {
             let ocultar = !forca_barra
                 && (cheia || (cfgb.comportamento == Comportamento::AutoOcultar && !popup_meu && !(sobre && b.oculta < 0.5) && !na_borda));
             atualizar_ocultacao(&mut b.quer_oculta, &mut b.mudanca, ocultar, agora, if forca_barra { 0 } else { cfgb.atraso_mostrar_ms as u128 }, cfgb.atraso_ocultar_ms as u128);
-            if !b.surgindo.is_empty() {
+            b.animado = animar;
+            if !b.surgindo.is_empty() || b.animando() {
                 b.sujo = true;
             }
             let alvo = if b.quer_oculta { 1.0 } else { 0.0 };

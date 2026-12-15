@@ -1,0 +1,385 @@
+# Deutsch (de): "numero<TAB>traducao" dos numeros de chaves.txt. Faltando = ingles.
+1	Allgemein
+2	Darstellung
+3	Menüleiste
+4	Dock
+5	Angeheftete Apps
+6	Bildschirme
+8	Über
+9	Extras
+10	Version {}
+11	Start
+12	Mit Windows starten
+13	Eintrag in HKCU\…\Run, nur für deinen Benutzer
+14	Minimiert starten
+15	Beim Start nur Leiste und Dock, ohne dieses Fenster
+16	Sprache
+17	Sprache der Oberfläche
+18	„Windows folgen“ nutzt die Anzeigesprache des Systems
+22	Windows-Taskleiste
+23	Windows-Taskleiste ausblenden
+24	Wird beim Beenden von Taskbar Z wiederhergestellt (auch nach einem Absturz)
+25	Sicherung der Einstellungen
+26	Exportieren…
+27	Importieren…
+28	Sicherungen öffnen
+29	Taskbar Z-Konfiguration
+30	Einstellungen exportiert.
+31	Export fehlgeschlagen: {}
+32	Einstellungen importiert und angewendet.
+33	Import fehlgeschlagen: {}
+34	Tutorial anzeigen
+35	Taskbar Z neu starten
+36	Konfigurationsordner öffnen
+37	Standard wiederherstellen
+38	Windows-Dienst
+39	Als Dienst starten
+40	Läuft
+41	Angehalten
+42	Startet
+43	Wird beendet
+44	Pausiert
+45	Installiert · {}
+46	Nicht installiert
+47	Dienst entfernen
+48	Dienst installieren
+49	Öffnet Taskbar Z bei jeder Anmeldung, bevor der Desktop erscheint
+50	Wenn es abstürzt, ist es nach wenigen Sekunden wieder da
+51	Installieren oder Entfernen fragt einmal nach Administratorrechten
+52	Mit installiertem Dienst kann „Mit Windows starten“ aus bleiben.
+53	Bestätige die Administratorabfrage von Windows.
+54	Farbmodus der Oberfläche
+55	Hell
+56	Dunkel
+58	Windows folgen
+59	Liquid Glass
+60	Hintergrundunschärfe
+61	Echte Windows-Unschärfe hinter dem Glas (DWM)
+62	Glastransparenz
+63	Kantenglanz
+64	Glastönung
+65	Farbe, die ins Glas gemischt wird
+66	Tönungsstärke
+67	Akzentfarbe
+68	Auswahl in Menüs und aktive Schalter
+69	Animationen
+70	Lupe, Gleiten beim automatischen Ausblenden und Einblenden der Menüs
+71	Anzeigen auf
+72	Bei „Ausgewählt“ die Bildschirme auf der Seite Bildschirme ankreuzen
+73	Alle
+74	Hauptbildschirm
+75	Ausgewählt
+76	Verhalten
+77	Fest reserviert Platz; Überlagert bleibt über den Fenstern
+78	Fest
+79	Automatisch ausblenden
+80	Überlagert
+81	Menüleiste
+82	Menüleiste anzeigen
+83	Stil
+84	Volle Breite
+85	Schwebend
+86	Höhe
+87	Textgröße
+88	Bei Vollbild-Apps ausblenden
+89	Spiele und Videos im Vollbild blenden die Leiste aus
+90	App-Menüs
+91	Menüs der aktiven App anzeigen
+92	Datei, Bearbeiten, Ansicht, Fenster, Hilfe
+93	Natives Menü nutzen, wenn vorhanden
+94	Klassische Win32-Apps (alter Editor, MMC…) zeigen ihre echten Menüs
+95	Statussymbole
+96	Netzwerk
+97	Bildschirme und Helligkeit
+98	Energie
+99	Ton
+100	Mausrad über dem Symbol drehen, um die Lautstärke zu ändern
+101	Infobereich (Taskleistensymbole)
+102	Tastatursprache
+103	Kontrollzentrum
+104	Uhr
+105	24 Stunden
+106	Sekunden anzeigen
+107	Datum anzeigen
+108	Wochentag anzeigen
+109	Dock anzeigen
+110	Position auf dem Bildschirm
+111	Links
+112	Unten
+113	Rechts
+114	Nur Fenster dieses Bildschirms
+115	Bei mehreren Bildschirmen zeigt jedes Dock die Apps des eigenen Bildschirms
+116	Größe und Lupe
+117	Symbolgröße
+118	Vergrößerung (Lupe)
+119	Maximale Vergrößerung
+120	Abstand zwischen Symbolen
+121	Abstand zum Rand
+122	Eckenradius
+123	Inhalt
+124	Start-Schaltfläche
+125	Geöffnete, nicht angeheftete Apps
+126	Papierkorb
+127	Anzeige für geöffnete Apps
+128	App-Name beim Überfahren
+129	Ausschalten, um den Namen über dem Symbol zu verbergen
+130	Fenstertitel auf Miniaturen
+131	Fenstername über jeder Live-Miniatur
+132	Ziehen der Symbole sperren
+133	Klick auf aktive App minimiert sie
+134	Verzögerung beim Einblenden
+135	Verzögerung beim Ausblenden
+136	Maus am oberen Rand, bis die Leiste herabgleitet
+137	Maus weg, bis die Leiste hochgleitet
+138	Maus am Rand, bis das Dock erscheint
+139	Maus weg, bis das Dock verschwindet
+140	Am Griff ziehen, um die Reihenfolge in der Leiste zu ändern (oben nach unten = links nach rechts).
+141	An Testversionen (RC) teilnehmen
+142	Release-Kandidaten vor allen anderen erhalten. Sie können Fehler haben; ausschalten führt zur nächsten stabilen Version
+143	Testversion
+144	App hinzufügen…
+145	Apps und Verknüpfungen
+146	Alle Dateien
+147	Keine angehefteten Apps.
+148	———  Trennlinie  ———
+149	Entfernen
+150	Wähle einen Bildschirm, um festzulegen, ob er Menüleiste und Dock zeigt.
+151	  ·  Hauptbildschirm
+152	Skalierung
+153	Menüleiste auf diesem Bildschirm
+154	Dock auf diesem Bildschirm
+155	Auf allen Bildschirmen
+156	Jedes Dock zeigt nur die Fenster des eigenen Bildschirms
+157	Blendet den Mauszeiger nach einigen Sekunden ohne Bewegung aus und zeigt ihn bei der ersten Bewegung wieder.
+158	Ruhenden Mauszeiger ausblenden
+159	Ausblenden nach
+160	Mauszeiger ausgeblendet
+161	Ausblenden in
+162	Globales Tastenkürzel
+163	Jetzt ausblenden
+164	Braucht Strg, Alt oder Umschalt
+165	Tastenkürzel drücken…
+168	Arke herunterladen
+169	Version {}
+170	Menüleiste + Dock in Liquid Glass für Windows 11, in Rust geschrieben.
+171	Updates
+172	Lade {} herunter… {} von {} MB
+173	Lade {} herunter…
+174	Installiere {}… Taskbar Z schließt und öffnet sich von selbst.
+175	{} installiert. Wird neu geöffnet…
+176	Automatisch aktualisieren
+177	Sucht auf GitHub nach neuen Versionen und installiert sie selbst
+178	Installierte Version
+179	{} installieren
+180	Nach Updates suchen
+181	Suche…
+182	Du hast bereits die neueste Version.
+183	Version {} verfügbar.
+184	Suche fehlgeschlagen: {}
+185	Hilfe
+186	Ein Problem gefunden?
+187	Öffnet ein Issue im GitHub des Projekts, Version schon eingetragen
+188	Fehler melden
+189	Dateien
+190	Einstellungen: {}
+191	Protokoll: {}
+192	Überspringen
+193	Los geht’s
+194	Weiter
+195	Zurück
+196	Willkommen bei Taskbar Z
+198	Alles sicher
+199	Über diesen PC
+200	Systemeinstellungen…
+201	Microsoft Store…
+202	Task-Manager…
+203	Taskbar Z-Einstellungen…
+204	Energie sparen
+205	Neu starten…
+206	Herunterfahren…
+207	Bildschirm sperren
+208	Abmelden…
+209	Über Taskbar Z
+210	Einstellungen…
+211	Papierkorb leeren
+212	Windows-Taskleiste anzeigen
+213	Windows-Taskleiste ausblenden
+214	Desktop anzeigen
+215	Taskbar Z beenden
+216	Neues Fenster
+217	Dateispeicherort öffnen
+218	Speichern
+219	Drucken…
+220	Fenster schließen
+221	{} beenden
+222	Rückgängig
+223	Wiederholen
+224	Ausschneiden
+225	Kopieren
+226	Einfügen
+227	Alles auswählen
+228	Suchen…
+229	Emoji und Symbole
+230	Vollbild
+231	Vergrößern
+232	Verkleinern
+233	Originalgröße
+234	Aktualisieren
+235	Minimieren
+236	Maximieren / Wiederherstellen
+237	Immer im Vordergrund
+238	Aktive Anwendungen
+239	{}-Hilfe
+240	Datei
+241	Bearbeiten
+242	Ansicht
+243	Fenster
+244	Netzwerk aus
+245	Keine Verbindung
+246	Kein Internet
+247	Kein IPv4
+248	Aus
+249	Ein
+250	Netzwerkeinstellungen…
+251	Helligkeit über DDC/CI nicht verfügbar
+252	Projizieren
+253	Nur PC-Bildschirm
+254	Duplizieren
+255	Erweitern
+256	Nur zweiter Bildschirm
+257	Dunkler Modus
+258	Anzeigeeinstellungen…
+259	Akku {} %
+260	Angeschlossen
+261	Akkubetrieb
+262	Energieeinstellungen…
+263	Ausgabe
+264	Lautstärkemixer…
+265	Toneinstellungen…
+266	Keine Apps im Infobereich
+267	Symbole im Infobereich…
+268	App nicht gefunden
+269	Öffnen
+270	Beenden
+271	Sofort beenden
+272	Emoji und Symbole anzeigen
+273	Bildschirmtastatur anzeigen
+274	Tastatureinstellungen…
+275	Ruhenden Mauszeiger ausblenden
+276	Nach {} s ohne Bewegung
+277	Tastenkürzel zum sofortigen Ausblenden: {}
+278	Mouse Hider-Einstellungen…
+279	Ein
+280	Aus
+281	Getrennt
+282	Bluetooth
+283	Geräte
+284	Hotspot
+285	Einrichten
+286	Nicht stören
+287	Benachrichtigungen
+288	Aufgaben
+289	Projizieren
+290	Anzeige
+291	Einstellungen
+292	Kalender
+293	Datum und Uhrzeit
+294	Ziehen der Symbole sperren
+295	Trennlinie entfernen
+296	Erneut ausführen
+297	Als Administrator ausführen
+298	Optionen
+299	Trennlinie danach einfügen
+300	Programmmenü
+301	Aus dem Dock entfernen
+302	Im Dock behalten
+303	Trennlinie einfügen
+304	Start
+305	Trennlinie
+306	Minimiert
+307	Sofort beenden
+308	{} jetzt beenden? Ungespeicherte Daten gehen verloren.
+309	Neu starten
+310	Computer jetzt neu starten?
+311	Herunterfahren
+312	Computer jetzt herunterfahren?
+313	Taskbar Z — Einstellungen
+314	Taskbar Z-Dienst installiert und gestartet.
+315	Taskbar Z-Dienst entfernt.
+316	Taskbar Z deinstallieren
+317	Taskbar Z von diesem Computer entfernen? Die Windows-Taskleiste wird wieder normal.
+318	Hat nicht geklappt: {}
+319	Windows-Sicherheit
+320	„An Taskleiste anheften“ von Windows folgen
+321	Eine App im Startmenü oder anderswo in Windows anheften oder lösen ändert auch das Dock
+322	Sonntag
+323	Montag
+324	Dienstag
+325	Mittwoch
+326	Donnerstag
+327	Freitag
+328	Samstag
+330	Januar
+331	Februar
+332	März
+333	April
+334	Mai
+335	Juni
+336	Juli
+337	August
+338	September
+339	Oktober
+340	November
+341	Dezember
+342	So
+343	Mo
+344	Di
+345	Mi
+346	Do
+347	Fr
+348	Sa
+349	Jan
+350	Feb
+351	Mär
+352	Apr
+353	Mai
+354	Jun
+355	Jul
+356	Aug
+357	Sep
+358	Okt
+359	Nov
+360	Dez
+362	Ziehe Dateien aus dem Explorer auf das Dock, um sie anzuheften. Trennlinien: Rechtsklick auf das Dock. Hier ordnest du um und entfernst.
+363	Am Griff ziehen, um die Reihenfolge im Dock zu ändern.
+364	Eine Menüleiste oben und ein Dock unten, in Liquid Glass, anstelle der Windows-Taskleiste. In einer Minute kennst du das Wichtigste – oder überspringe und entdecke selbst.
+365	Das Z öffnet das Systemmenü; daneben stehen die aktive App und ihre Menüs. Bei offenem Menü wechselt das Überfahren eines anderen Eintrags das Menü, und Verweilen auf der Uhr zeigt den Kalender.
+366	Klicken öffnet oder wechselt Apps. Ziehen ordnet um, nach außen ziehen löst sie, und Dateien darauf ablegen heftet sie an. Verweilen auf einer offenen App zeigt Fenster-Miniaturen.
+367	Netzwerk, Bildschirme und Helligkeit, Energie, Ton (Mausrad für die Lautstärke), Infobereich und Kontrollzentrum. Unter Menüleiste wählst du, welche erscheinen und – per Ziehen – ihre Reihenfolge.
+368	Lust auf einen moderneren Datei-Explorer? Auf der Seite Arke empfehlen wir Arke: ein unabhängiges, quelloffenes, schnelles und schönes Projekt, das zu Leiste und Dock passt.
+369	Blendet den ruhenden Mauszeiger nach einigen Sekunden aus und zeigt ihn bei der ersten Bewegung wieder. Standardmäßig aus; schalte ihn unter Mouse Hider ein und wähle ein Tastenkürzel zum sofortigen Ausblenden.
+370	Zurück zur Windows-Taskleiste: Z anklicken → Taskbar Z beenden. Deine Einstellungen werden automatisch gesichert und lassen sich unter Allgemein exportieren, wo auch dieses Tutorial liegt.
+371	Ein Datei-Explorer für Windows, der nie einfriert.
+372	Unabhängiges Projekt von Koimsurai · Open Source (AGPL-3.0) · kostenlos, ohne Werbung und Telemetrie
+373	Auf GitHub ansehen
+374	Warum Arke
+375	Friert nie ein
+376	Auflisten, Sortieren, Miniaturen, Suchen und Kopieren laufen im Hintergrund. Ein Ordner mit 100.000 Dateien oder eine getrennte Netzwerkfreigabe friert das Fenster nicht ein.
+377	Findet jede Datei sofort
+378	Hält einen Index der Dateinamen aller Laufwerke und zeigt Ergebnisse schon beim Tippen.
+379	Viele Ordner gleichzeitig
+380	Tabs in einer Seitenleiste, Arbeitsbereiche und eine geteilte Ansicht mit zwei Bereichen.
+381	Vorschau mit der Leertaste
+382	Bilder, PDF, Office, Video, Audio, Code und Archive, ohne ein anderes Programm zu öffnen.
+383	Sicher für dein Windows
+384	Ändert nichts am System, ohne dass du es willst; Shell-Erweiterungen anderer Programme laufen in einem eigenen Prozess.
+385	In Zahlen
+386	0,7 s
+387	0,2 s
+388	um einen Ordner mit 100.000 Dateien zu öffnen
+389	um 20.000 Dateien in den Papierkorb zu verschieben (Explorer: 47 s)
+390	um ein Laufwerk mit 4 Millionen Dateien zu indizieren
+391	Messungen, die vom Arke-Projekt selbst veröffentlicht wurden.
+392	Mit Taskbar Z
+393	Taskbar Z kümmert sich um Menüleiste und Dock, Arke um deine Ordner. In den Einstellungen von Arke kannst du Ordner darin statt im Datei-Explorer öffnen lassen. Arke wird nicht vom Taskbar Z-Team entwickelt.
+394	Deine Einstellungen liegen in %AppData%\TaskbarZ, außerhalb des Programmordners: Updates löschen sie nie. Bevor eine neue Version die Konfiguration schreibt, wird eine Kopie der alten in backups aufbewahrt.

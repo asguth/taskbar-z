@@ -15,9 +15,50 @@ pub enum Idioma {
     Portugues,
     Ingles,
     Espanhol,
+    Alemao,
+    Frances,
+    Russo,
+    Japones,
+    Coreano,
+    ChinesSimplificado,
+    ChinesTradicional,
+    Tailandes,
 }
 
-/// 0 = portugues, 1 = ingles, 2 = espanhol (ja resolvido o "Sistema").
+/// Os idiomas, na ordem do indice interno (0 = portugues), com o nome no proprio idioma. Os
+/// mesmos do Arke (pt-BR, en, es, de, fr, ru, ja, ko, zh-CN, zh-TW, th).
+pub const IDIOMAS: [(Idioma, &str); 11] = [
+    (Idioma::Portugues, "Português (Brasil)"),
+    (Idioma::Ingles, "English"),
+    (Idioma::Espanhol, "Español"),
+    (Idioma::Alemao, "Deutsch"),
+    (Idioma::Frances, "Français"),
+    (Idioma::Russo, "Русский"),
+    (Idioma::Japones, "日本語"),
+    (Idioma::Coreano, "한국어"),
+    (Idioma::ChinesSimplificado, "简体中文"),
+    (Idioma::ChinesTradicional, "繁體中文"),
+    (Idioma::Tailandes, "ไทย"),
+];
+
+/// Frases da interface numeradas: "numero<TAB>frase em portugues". So cresce: frase nova vai
+/// no fim com o proximo numero (os arquivos de idioma apontam para os numeros).
+const CHAVES: &str = include_str!("i18n/chaves.txt");
+
+/// Traducoes dos idiomas 3.. (de, fr, ru, ja, ko, zh-CN, zh-TW, th): "numero<TAB>traducao".
+/// Linhas vazias e comecando com # sao ignoradas; numero sem traducao cai no ingles.
+const ARQUIVOS: [&str; 8] = [
+    include_str!("i18n/de.txt"),
+    include_str!("i18n/fr.txt"),
+    include_str!("i18n/ru.txt"),
+    include_str!("i18n/ja.txt"),
+    include_str!("i18n/ko.txt"),
+    include_str!("i18n/zh-CN.txt"),
+    include_str!("i18n/zh-TW.txt"),
+    include_str!("i18n/th.txt"),
+];
+
+/// Indice do idioma em uso em IDIOMAS (ja resolvido o "Sistema").
 static ATUAL: AtomicU8 = AtomicU8::new(0);
 
 #[link(name = "kernel32")]
@@ -25,44 +66,81 @@ unsafe extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
 }
 
-/// Idioma de exibicao do Windows: portugues e espanhol pelo codigo primario; o resto, ingles.
+/// Idioma de exibicao do Windows (o que nao tiver traducao vira ingles).
 pub fn do_sistema() -> Idioma {
-    match unsafe { GetUserDefaultUILanguage() } & 0x3FF {
+    let id = unsafe { GetUserDefaultUILanguage() };
+    match id & 0x3FF {
         0x16 => Idioma::Portugues,
         0x0A => Idioma::Espanhol,
+        0x07 => Idioma::Alemao,
+        0x0C => Idioma::Frances,
+        0x19 => Idioma::Russo,
+        0x11 => Idioma::Japones,
+        0x12 => Idioma::Coreano,
+        0x1E => Idioma::Tailandes,
+        // Chines: Taiwan, Hong Kong e Macau usam o tradicional.
+        0x04 if matches!(id, 0x0404 | 0x0C04 | 0x1404) => Idioma::ChinesTradicional,
+        0x04 => Idioma::ChinesSimplificado,
         _ => Idioma::Ingles,
     }
 }
 
 pub fn definir(i: Idioma) {
     let real = if i == Idioma::Sistema { do_sistema() } else { i };
-    ATUAL.store(
-        match real {
-            Idioma::Ingles => 1,
-            Idioma::Espanhol => 2,
-            _ => 0,
-        },
-        Ordering::SeqCst,
-    );
+    let n = IDIOMAS.iter().position(|(x, _)| *x == real).unwrap_or(1);
+    ATUAL.store(n as u8, Ordering::SeqCst);
 }
 
-/// Traduz um texto da interface (o original portugues e a chave).
+/// Indice do idioma em uso (0 = portugues, 1 = ingles, ... como em IDIOMAS).
+pub fn atual() -> usize {
+    ATUAL.load(Ordering::Relaxed) as usize
+}
+
+/// Idioma em uso (ja resolvido).
+pub fn idioma_atual() -> Idioma {
+    IDIOMAS[atual().min(IDIOMAS.len() - 1)].0
+}
+
+fn mapa_tabela() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
+    static MAPA: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
+    MAPA.get_or_init(|| TABELA.iter().map(|&(pt, en, es)| (pt, (en, es))).collect())
+}
+
+fn mapa_arquivo(n: usize) -> &'static HashMap<&'static str, &'static str> {
+    static MAPAS: OnceLock<Vec<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    let linhas = |texto: &'static str| {
+        texto
+            .lines()
+            .map(|l| l.trim_end_matches('\r'))
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|l| l.split_once('\t'))
+            .filter_map(|(n, t)| Some((n.trim().parse::<u32>().ok()?, t)))
+    };
+    let mapas = MAPAS.get_or_init(|| {
+        let chaves: HashMap<u32, &'static str> = linhas(CHAVES).collect();
+        ARQUIVOS
+            .iter()
+            .map(|texto| linhas(texto).filter(|(_, t)| !t.trim().is_empty()).filter_map(|(n, t)| Some((*chaves.get(&n)?, t))).collect())
+            .collect()
+    });
+    &mapas[n]
+}
+
+/// Traduz um texto da interface (o original portugues e a chave). Sem traducao no idioma,
+/// usa a inglesa; sem nenhuma, o proprio texto (nomes de apps, caminhos).
 pub fn tr(s: &str) -> &str {
-    let i = ATUAL.load(Ordering::Relaxed);
+    let i = atual();
     if i == 0 {
         return s;
     }
-    static MAPA: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
-    let m = MAPA.get_or_init(|| TABELA.iter().map(|&(pt, en, es)| (pt, (en, es))).collect());
-    match m.get(s) {
-        Some(&(en, es)) => {
-            if i == 1 {
-                en
-            } else {
-                es
-            }
-        }
-        None => s,
+    let tabela = mapa_tabela().get(s);
+    match i {
+        1 => tabela.map_or(s, |t| t.0),
+        2 => tabela.map_or(s, |t| t.1),
+        _ => match mapa_arquivo(i - 3).get(s) {
+            Some(t) => t,
+            None => tabela.map_or(s, |t| t.0),
+        },
     }
 }
 
@@ -84,11 +162,64 @@ pub fn trf(modelo: &str, valores: &[&dyn std::fmt::Display]) -> String {
     saida
 }
 
+/// Data por extenso do calendario ("quinta-feira, 10 de dezembro de 2026"), na ordem e no
+/// jeito de cada idioma. `semana` ja traduzida; `mes` 1..12.
+pub fn data_longa(semana: &str, dia: u16, mes: u16, ano: u16) -> String {
+    let nome_mes = tr(MESES_PT[(mes as usize + 11) % 12]);
+    match idioma_atual() {
+        Idioma::Ingles => format!("{semana}, {nome_mes} {dia}, {ano}"),
+        Idioma::Espanhol => format!("{semana}, {dia} de {} de {ano}", nome_mes.to_lowercase()),
+        Idioma::Alemao => format!("{semana}, {dia}. {nome_mes} {ano}"),
+        Idioma::Frances => format!("{semana} {dia} {} {ano}", nome_mes.to_lowercase()),
+        Idioma::Russo => format!("{semana}, {dia} {} {ano}", MESES_RU_GENITIVO[(mes as usize + 11) % 12]),
+        Idioma::Japones | Idioma::ChinesSimplificado | Idioma::ChinesTradicional => format!("{ano}年{mes}月{dia}日 {semana}"),
+        Idioma::Coreano => format!("{ano}년 {mes}월 {dia}일 {semana}"),
+        // Tailandes: ano budista (+543).
+        Idioma::Tailandes => format!("{semana}ที่ {dia} {nome_mes} {}", ano as u32 + 543),
+        _ => format!("{semana}, {dia} de {} de {ano}", nome_mes.to_lowercase()),
+    }
+}
+
+/// Data curta do relogio da barra ("10 de dezembro"), com dois espacos antes da hora.
+pub fn data_curta(dia: u16, mes: u16) -> String {
+    let nome_mes = tr(MESES_PT[(mes as usize + 11) % 12]);
+    match idioma_atual() {
+        Idioma::Ingles => format!("{nome_mes} {dia}  "),
+        Idioma::Alemao => format!("{dia}. {nome_mes}  "),
+        Idioma::Frances => format!("{dia} {}  ", nome_mes.to_lowercase()),
+        Idioma::Russo => format!("{dia} {}  ", MESES_RU_GENITIVO[(mes as usize + 11) % 12]),
+        Idioma::Japones | Idioma::ChinesSimplificado | Idioma::ChinesTradicional => format!("{mes}月{dia}日  "),
+        Idioma::Coreano => format!("{mes}월 {dia}일  "),
+        Idioma::Tailandes => format!("{dia} {nome_mes}  "),
+        _ => format!("{dia} de {}  ", nome_mes.to_lowercase()),
+    }
+}
+
+/// Cabecalho do calendario ("Dezembro 2026"; "2026年12月" em chines e japones).
+pub fn mes_ano(mes: u32, ano: i32) -> String {
+    match idioma_atual() {
+        Idioma::Japones | Idioma::ChinesSimplificado | Idioma::ChinesTradicional => format!("{ano}年{mes}月"),
+        Idioma::Coreano => format!("{ano}년 {mes}월"),
+        Idioma::Tailandes => format!("{} {}", tr(MESES_PT[(mes as usize + 11) % 12]), ano + 543),
+        _ => format!("{} {ano}", tr(MESES_PT[(mes as usize + 11) % 12])),
+    }
+}
+
+const MESES_PT: [&str; 12] = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const MESES_RU_GENITIVO: [&str; 12] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
 /// Iniciais dos dias no cabecalho do calendario (domingo primeiro).
 pub fn iniciais_semana() -> [&'static str; 7] {
-    match ATUAL.load(Ordering::Relaxed) {
-        1 => ["S", "M", "T", "W", "T", "F", "S"],
-        2 => ["D", "L", "M", "X", "J", "V", "S"],
+    match idioma_atual() {
+        Idioma::Ingles => ["S", "M", "T", "W", "T", "F", "S"],
+        Idioma::Espanhol => ["D", "L", "M", "X", "J", "V", "S"],
+        Idioma::Alemao => ["S", "M", "D", "M", "D", "F", "S"],
+        Idioma::Frances => ["D", "L", "M", "M", "J", "V", "S"],
+        Idioma::Russo => ["В", "П", "В", "С", "Ч", "П", "С"],
+        Idioma::Japones => ["日", "月", "火", "水", "木", "金", "土"],
+        Idioma::Coreano => ["일", "월", "화", "수", "목", "금", "토"],
+        Idioma::ChinesSimplificado | Idioma::ChinesTradicional => ["日", "一", "二", "三", "四", "五", "六"],
+        Idioma::Tailandes => ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"],
         _ => ["D", "S", "T", "Q", "Q", "S", "S"],
     }
 }
@@ -277,11 +408,6 @@ const TABELA: &[(&str, &str, &str)] = &[
     ("Precisa de Ctrl, Alt ou Shift", "Needs Ctrl, Alt or Shift", "Necesita Ctrl, Alt o Shift"),
     ("Pressione o atalho…", "Press the shortcut…", "Pulsa el atajo…"),
     // ---- explorer (indica o Arke)
-    (
-        "Para um Explorador de Arquivos moderno, rápido e bonito, recomendamos o Arke: um projeto de código aberto, separado do Taskbar Z, que combina com a barra e a dock.",
-        "For a modern, fast and good-looking File Explorer, we recommend Arke: a separate open-source project that fits right in with the menu bar and the dock.",
-        "Para un Explorador de archivos moderno, rápido y bonito, recomendamos Arke: un proyecto de código abierto, aparte de Taskbar Z, que combina con la barra y el dock.",
-    ),
     ("Explorador de arquivos para Windows", "File explorer for Windows", "Explorador de archivos para Windows"),
     ("Abas, visualização rápida, temas e busca instantânea. Feito em Rust, por Koimsurai.", "Tabs, quick look, themes and instant search. Built in Rust by Koimsurai.", "Pestañas, vista rápida, temas y búsqueda instantánea. Hecho en Rust por Koimsurai."),
     ("Baixar o Arke", "Get Arke", "Descargar Arke"),
@@ -330,28 +456,13 @@ const TABELA: &[(&str, &str, &str)] = &[
         "Click to open or switch apps. Drag to reorder, drag out to unpin and drop files on it to pin. Resting on an open app shows its window thumbnails.",
         "Haz clic para abrir o cambiar de app. Arrastra para reordenar, arrastra hacia fuera para desfijar y suelta archivos para fijar. Detenerse en una app abierta muestra las miniaturas de sus ventanas.",
     ),
-    (
-        "Rede (com botão para ligar e desligar), monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Escolha quais aparecem em Barra de Menus.",
-        "Network (with an on/off switch), displays and brightness, power, sound (scroll the wheel for volume), tray and the Control Center. Choose which ones show up in Menu Bar.",
-        "Red (con interruptor para activar y desactivar), monitores y brillo, energía, sonido (gira la rueda para el volumen), bandeja y el Centro de control. Elige cuáles aparecen en Barra de menús.",
-    ),
     ("Explorador de arquivos", "File explorer", "Explorador de archivos"),
-    (
-        "Quer um Explorador mais moderno? Em Explorer indicamos o Arke, um explorador de arquivos de código aberto que combina com a barra e a dock.",
-        "Want a more modern File Explorer? The Explorer page points you to Arke, an open-source file explorer that fits right in with the menu bar and the dock.",
-        "¿Quieres un Explorador más moderno? En Explorador te recomendamos Arke, un explorador de archivos de código abierto que combina con la barra y el dock.",
-    ),
     (
         "Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora.",
         "Hides the idle cursor after a few seconds and brings it back on the first movement. It ships off; turn it on in Mouse Hider and pick a shortcut to hide it instantly.",
         "Oculta el cursor quieto tras unos segundos y lo trae de vuelta con el primer movimiento. Viene desactivado; actívalo en Mouse Hider y elige un atajo para ocultarlo al instante.",
     ),
     ("Tudo seguro", "All safe", "Todo seguro"),
-    (
-        "Para voltar à barra do Windows: botão direito na barra → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica.",
-        "To get the Windows taskbar back: right-click the bar → Quit Taskbar Z. Your settings are backed up automatically and can be exported in General, where this tutorial also lives.",
-        "Para volver a la barra de Windows: clic derecho en la barra → Salir de Taskbar Z. Tu personalización tiene copia automática y se puede exportar en General, donde también está este tutorial.",
-    ),
     // ---- menus da barra
     ("Sobre este PC", "About This PC", "Acerca de este equipo"),
     ("Configurações do Sistema…", "System Settings…", "Configuración del sistema…"),
@@ -517,4 +628,76 @@ const TABELA: &[(&str, &str, &str)] = &[
     ("nov", "Nov", "nov"),
     ("dez", "Dec", "dic"),
     ("{} de {}  ", "{} {}  ", "{} de {}  "),
+    // ---- pagina Arke, tutorial e listas arrastaveis
+    ("Arraste arquivos do Explorer direto para a dock para fixar. Separadores: clique direito na própria dock. Aqui você reordena e remove.", "Drag files from File Explorer onto the dock to pin them. Separators: right-click the dock itself. Here you reorder and remove.", "Arrastra archivos desde el Explorador al dock para fijarlos. Separadores: clic derecho en el propio dock. Aquí reordenas y quitas."),
+    ("Arraste pela alça para mudar a ordem na dock.", "Drag by the handle to reorder the dock.", "Arrastra por el asa para cambiar el orden en el dock."),
+    ("Uma barra de menus no topo e uma dock embaixo, em vidro Liquid Glass, no lugar da barra de tarefas do Windows. Em um minuto você conhece o principal — ou pule e explore sozinho.", "A menu bar on top and a dock at the bottom, in Liquid Glass, replacing the Windows taskbar. In a minute you'll know the essentials — or skip and explore on your own.", "Una barra de menús arriba y un dock abajo, en Liquid Glass, en lugar de la barra de tareas de Windows. En un minuto conoces lo principal, o sáltalo y explora por tu cuenta."),
+    ("O Z abre o menu do sistema; ao lado ficam o app em foco e os menus dele. Com um menu aberto, passar o mouse por outro item troca de menu, e parar o mouse no relógio mostra o calendário.", "The Z opens the system menu; next to it are the focused app and its menus. With a menu open, hovering another item switches menus, and resting on the clock shows the calendar.", "La Z abre el menú del sistema; al lado están la app activa y sus menús. Con un menú abierto, pasar el ratón por otro elemento cambia de menú, y detenerlo sobre el reloj muestra el calendario."),
+    ("Clique para abrir ou alternar apps. Arraste para reordenar, arraste para fora para desafixar e solte arquivos nela para fixar. Parar o mouse num app aberto mostra as miniaturas das janelas.", "Click to open or switch apps. Drag to reorder, drag out to unpin and drop files on it to pin. Resting on an open app shows its window thumbnails.", "Haz clic para abrir o cambiar de app. Arrastra para reordenar, arrastra fuera para desfijar y suelta archivos para fijarlos. Detener el ratón en una app abierta muestra las miniaturas de sus ventanas."),
+    ("Rede, monitores e brilho, energia, som (role a roda do mouse para o volume), bandeja e a Central de Controle. Em Barra de Menus você escolhe quais aparecem e, arrastando, a ordem.", "Network, displays and brightness, power, sound (scroll the wheel for volume), tray and Control Center. In Menu Bar you pick which ones show and, by dragging, their order.", "Red, pantallas y brillo, energía, sonido (gira la rueda para el volumen), bandeja y Centro de control. En Barra de menús eliges cuáles aparecen y, arrastrando, su orden."),
+    ("Quer um explorador de arquivos mais moderno? Na página Arke indicamos o Arke: um projeto independente, de código aberto, rápido e bonito, que combina com a barra e a dock.", "Want a more modern file explorer? On the Arke page we recommend Arke: an independent, open-source, fast and good-looking project that matches the bar and the dock.", "¿Quieres un explorador de archivos más moderno? En la página Arke recomendamos Arke: un proyecto independiente, de código abierto, rápido y bonito, que combina con la barra y el dock."),
+    ("Esconde o cursor parado depois de alguns segundos e o traz de volta no primeiro movimento. Vem desligado; ligue em Mouse Hider e escolha um atalho para esconder na hora.", "Hides the idle cursor after a few seconds and brings it back on the first move. It starts off; turn it on in Mouse Hider and pick a shortcut to hide it instantly.", "Oculta el cursor quieto tras unos segundos y lo devuelve al primer movimiento. Viene desactivado; actívalo en Mouse Hider y elige un atajo para ocultarlo al instante."),
+    ("Para voltar à barra do Windows: clique no Z → Sair do Taskbar Z. Suas personalizações têm backup automático e dá para exportar em Geral, onde este tutorial também fica.", "To go back to the Windows taskbar: click the Z → Quit Taskbar Z. Your settings are backed up automatically and can be exported in General, where this tutorial also lives.", "Para volver a la barra de Windows: clic en la Z → Salir de Taskbar Z. Tu configuración tiene copia automática y se puede exportar en General, donde también está este tutorial."),
+    ("Um explorador de arquivos para Windows que nunca trava.", "A file explorer for Windows that never freezes.", "Un explorador de archivos para Windows que nunca se congela."),
+    ("Projeto independente de Koimsurai · código aberto (AGPL-3.0) · grátis, sem anúncios nem telemetria", "Independent project by Koimsurai · open source (AGPL-3.0) · free, no ads or telemetry", "Proyecto independiente de Koimsurai · código abierto (AGPL-3.0) · gratis, sin anuncios ni telemetría"),
+    ("Ver no GitHub", "View on GitHub", "Ver en GitHub"),
+    ("Por que o Arke", "Why Arke", "Por qué Arke"),
+    ("Nunca trava", "Never freezes", "Nunca se congela"),
+    ("Listar, ordenar, miniaturas, buscas e cópias rodam por trás. Uma pasta com 100 mil arquivos ou uma rede fora do ar não congela a janela.", "Listing, sorting, thumbnails, searches and copies run in the background. A folder with 100,000 files or an offline network share doesn't freeze the window.", "Listar, ordenar, miniaturas, búsquedas y copias van en segundo plano. Una carpeta con 100 000 archivos o una red caída no congelan la ventana."),
+    ("Acha qualquer arquivo na hora", "Finds any file instantly", "Encuentra cualquier archivo al instante"),
+    ("Mantém um índice dos nomes de todos os discos e mostra os resultados enquanto você digita.", "Keeps an index of file names on all drives and shows results as you type.", "Mantiene un índice de los nombres en todos los discos y muestra resultados mientras escribes."),
+    ("Muitas pastas ao mesmo tempo", "Many folders at once", "Muchas carpetas a la vez"),
+    ("Abas numa barra lateral, áreas de trabalho e tela dividida em dois painéis.", "Tabs in a sidebar, workspaces and a split view with two panes.", "Pestañas en una barra lateral, espacios de trabajo y vista dividida en dos paneles."),
+    ("Espiar com a barra de espaço", "Peek with the space bar", "Vista previa con la barra espaciadora"),
+    ("Imagens, PDF, Office, vídeos, áudio, código e arquivos compactados, sem abrir outro programa.", "Images, PDF, Office, video, audio, code and archives, without opening another program.", "Imágenes, PDF, Office, vídeo, audio, código y archivos comprimidos, sin abrir otro programa."),
+    ("Seguro com o seu Windows", "Safe with your Windows", "Seguro con tu Windows"),
+    ("Não muda nada no sistema sem você pedir; extensões de outros programas rodam em outro processo.", "Changes nothing in the system unless you ask; other programs' shell extensions run in a separate process.", "No cambia nada del sistema sin que lo pidas; las extensiones de otros programas se ejecutan en otro proceso."),
+    ("Em números", "In numbers", "En números"),
+    ("0,7 s", "0.7 s", "0,7 s"),
+    ("0,2 s", "0.2 s", "0,2 s"),
+    ("para abrir uma pasta com 100 mil arquivos", "to open a folder with 100,000 files", "para abrir una carpeta con 100 000 archivos"),
+    ("para mandar 20 mil arquivos à Lixeira (Explorador: 47 s)", "to send 20,000 files to the Recycle Bin (File Explorer: 47 s)", "para enviar 20 000 archivos a la Papelera (Explorador: 47 s)"),
+    ("para indexar um disco com 4 milhões de arquivos", "to index a disk with 4 million files", "para indexar un disco con 4 millones de archivos"),
+    ("Medições publicadas pelo próprio projeto Arke.", "Measurements published by the Arke project itself.", "Mediciones publicadas por el propio proyecto Arke."),
+    ("Com o Taskbar Z", "With Taskbar Z", "Con Taskbar Z"),
+    ("O Taskbar Z cuida da barra de menus e da dock; o Arke cuida das pastas. Nas configurações do Arke dá para fazer as pastas abrirem nele no lugar do Explorador de Arquivos. O Arke não é feito pela equipe do Taskbar Z.", "Taskbar Z handles the menu bar and the dock; Arke handles your folders. In Arke's settings you can make folders open in it instead of File Explorer. Arke is not made by the Taskbar Z team.", "Taskbar Z se encarga de la barra de menús y el dock; Arke, de las carpetas. En la configuración de Arke puedes hacer que las carpetas se abran en él en lugar del Explorador de archivos. Arke no lo hace el equipo de Taskbar Z."),
 ];
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn linhas(texto: &str) -> Vec<(u32, &str)> {
+        texto.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(n, t)| (n.parse().expect("numero invalido"), t)).collect()
+    }
+
+    /// Toda frase da TABELA tem numero em chaves.txt (frase nova: acrescente no fim de la).
+    #[test]
+    fn chaves_cobrem_a_tabela() {
+        let chaves: Vec<&str> = linhas(CHAVES).into_iter().map(|(_, t)| t).collect();
+        for (pt, _, _) in TABELA {
+            assert!(chaves.contains(pt), "falta em src/i18n/chaves.txt: {pt:?}");
+        }
+    }
+
+    /// Traducoes apontam para numeros que existem e mantem os mesmos `{}` do original.
+    #[test]
+    fn traducoes_coerentes() {
+        let chaves: HashMap<u32, &str> = linhas(CHAVES).into_iter().collect();
+        for (i, arq) in ARQUIVOS.iter().enumerate() {
+            for (n, t) in linhas(arq) {
+                let pt = chaves.get(&n).unwrap_or_else(|| panic!("idioma {}: numero {n} nao existe", i + 3));
+                assert_eq!(pt.matches("{}").count(), t.matches("{}").count(), "idioma {}: {{}} diferentes na frase {n}", i + 3);
+            }
+        }
+    }
+
+    #[test]
+    fn traduz_em_cada_idioma() {
+        for (idioma, esperado) in [(Idioma::Alemao, "Allgemein"), (Idioma::Japones, "一般"), (Idioma::Tailandes, "ทั่วไป"), (Idioma::Ingles, "General")] {
+            definir(idioma);
+            assert_eq!(tr("Geral"), esperado);
+        }
+        definir(Idioma::Portugues);
+    }
+}
