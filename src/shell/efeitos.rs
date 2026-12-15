@@ -42,10 +42,16 @@ use crate::win::janelas;
 /// x, y, largura, altura (pixels de tela).
 type R = [f32; 4];
 
-const INTERVALO_RETRATO: Duration = Duration::from_secs(2);
+/// Retrato de garantia da janela em foco (Win+Baixo, minimizar pelo teclado). Os outros sao
+/// tirados quando ha chance real de minimizar: foco mudou, mouse na barra de titulo ou na dock.
+const INTERVALO_RETRATO: Duration = Duration::from_secs(10);
+/// Retrato da mesma janela no maximo uma vez por segundo (PrintWindow ~20 ms numa grande).
+const RETRATO_MINIMO: Duration = Duration::from_secs(1);
 /// Espera a janela que ganhou foco (ou voltou) se desenhar antes do retrato.
 const ESPERA_RETRATO: Duration = Duration::from_millis(250);
-const MAX_RETRATOS: usize = 16;
+/// Alem dos das janelas minimizadas (que precisam deles para voltar), so os mais recentes:
+/// um retrato de janela grande ocupa ~10 MB.
+const MAX_RETRATOS_ABERTAS: usize = 3;
 
 // ---------------------------------------------------------------- retrato da janela
 
@@ -589,6 +595,20 @@ fn icone_de(docks: &[Dock], h: isize, janela: R) -> Option<(R, Lado, isize)> {
     })
 }
 
+/// O mouse esta onde se minimiza: na faixa da barra de titulo da janela `fg` ou numa dock.
+fn perto_de_minimizar(fg: isize, docks: &[Dock]) -> bool {
+    let mut p = POINT { x: 0, y: 0 };
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe {
+        if fg == 0 || GetCursorPos(&mut p) == 0 || GetWindowRect(fg as HWND, &mut r) == 0 {
+            return false;
+        }
+    }
+    let faixa = (48 * unsafe { GetDpiForWindow(fg as HWND) }.max(96) / 96) as i32;
+    let na_barra = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.top + faixa;
+    na_barra || docks.iter().any(|d| d.mouse.is_some())
+}
+
 /// Janela principal que acabou de aparecer. Sem exigir titulo: o Chromium (Brave, Chrome,
 /// Edge) mostra a janela antes de dar nome a ela.
 fn janela_principal(h: isize) -> bool {
@@ -832,7 +852,7 @@ impl Efeitos {
             }
             self.foco = (fg, Instant::now());
             self.agendar(fg, ESPERA_RETRATO);
-        } else if self.foco.1.elapsed() >= INTERVALO_RETRATO {
+        } else if self.foco.1.elapsed() >= INTERVALO_RETRATO || (self.foco.1.elapsed() >= RETRATO_MINIMO && perto_de_minimizar(fg, docks)) {
             self.foco.1 = Instant::now();
             self.agendar(fg, Duration::ZERO);
         }
@@ -848,10 +868,14 @@ impl Efeitos {
                 let _ = f.pedir.send(h);
             }
         }
-        // Fica o ultimo retrato de cada janela que ainda existe (um velho e melhor que nenhum).
+        // Fica o ultimo retrato de cada janela minimizada e os das 3 abertas mais recentes.
         self.retratos.retain(|&h, _| unsafe { IsWindow(h as HWND) != 0 });
-        while self.retratos.len() > MAX_RETRATOS {
-            let Some(velho) = self.retratos.iter().filter(|(h, _)| unsafe { IsIconic(**h as HWND) == 0 }).min_by_key(|(_, r)| r.quando).map(|(h, _)| *h) else { break };
+        loop {
+            let abertas: Vec<(isize, Instant)> = self.retratos.iter().filter(|(h, _)| unsafe { IsIconic(**h as HWND) == 0 }).map(|(h, r)| (*h, r.quando)).collect();
+            if abertas.len() <= MAX_RETRATOS_ABERTAS {
+                break;
+            }
+            let Some(velho) = abertas.iter().min_by_key(|e| e.1).map(|e| e.0) else { break };
             self.retratos.remove(&velho);
         }
 

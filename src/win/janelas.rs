@@ -98,16 +98,37 @@ pub fn de_app(hwnd: HWND) -> bool {
     !matches!(classe(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TaskbarZ.Superficie")
 }
 
+thread_local! {
+    /// exe e AUMID de cada janela (nao mudam enquanto ela existe): a lista roda a cada 500 ms
+    /// e abrir o processo de cada janela toda vez era o grosso do custo. (janela -> pid, exe, aumid)
+    static DONOS: std::cell::RefCell<std::collections::HashMap<isize, (u32, String, Option<String>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 pub fn listar() -> Vec<Janela> {
     unsafe extern "system" fn cb(hwnd: HWND, l: LPARAM) -> BOOL {
         let v = unsafe { &mut *(l as *mut Vec<Janela>) };
         if de_app(hwnd) {
-            let pr = pid_real(hwnd);
+            let p = pid(hwnd);
+            let (exe, aumid) = DONOS.with(|d| {
+                if let Some((pc, exe, aumid)) = d.borrow().get(&(hwnd as isize))
+                    && *pc == p
+                {
+                    return (exe.clone(), aumid.clone());
+                }
+                let pr = pid_real(hwnd);
+                let exe = exe_do_pid(pr).unwrap_or_default().to_lowercase();
+                let aumid = super::apps::aumid(pr);
+                // App da Store ainda carregando: o dono de verdade aparece depois; nao guarda.
+                if !exe.ends_with("applicationframehost.exe") {
+                    d.borrow_mut().insert(hwnd as isize, (p, exe.clone(), aumid.clone()));
+                }
+                (exe, aumid)
+            });
             v.push(Janela {
                 hwnd: hwnd as isize,
                 titulo: titulo(hwnd),
-                exe: exe_do_pid(pr).unwrap_or_default().to_lowercase(),
-                aumid: super::apps::aumid(pr),
+                exe,
+                aumid,
                 minimizada: unsafe { IsIconic(hwnd) } != 0,
                 monitor: unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } as isize,
             });
@@ -116,6 +137,7 @@ pub fn listar() -> Vec<Janela> {
     }
     let mut v: Vec<Janela> = Vec::new();
     unsafe { EnumWindows(Some(cb), (&raw mut v) as LPARAM) };
+    DONOS.with(|d| d.borrow_mut().retain(|h, _| v.iter().any(|j| j.hwnd == *h)));
     let meu = std::process::id();
     v.retain(|j| pid(h(j.hwnd)) != meu);
     v

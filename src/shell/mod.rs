@@ -385,13 +385,15 @@ pub fn rodar() -> i32 {
     }
 
     // Laco no ritmo do monitor: animando, um quadro por composicao do DWM (DwmFlush espera o
-    // vblank: 60, 144, 240 Hz, o que o monitor tiver). Parado, dorme ate chegar mensagem ou
-    // ate 40 ms (o auto-ocultar precisa sentir o mouse na borda).
+    // vblank: 60, 144, 240 Hz, o que o monitor tiver). Parado, dorme ate chegar mensagem; com
+    // auto-ocultar acorda a cada 40 ms para sentir o mouse na borda (sem ele, nada precisa
+    // de sondagem: o relogio e o resto vem pelo timer de 500 ms).
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     'laco: loop {
         let animando = com_app(|a| a.animando()).unwrap_or(false);
         if !animando {
-            unsafe { MsgWaitForMultipleObjects(0, null(), 0, 40, QS_ALLINPUT) };
+            let sondar = com_app(|a| a.cfg.dock.comportamento == Comportamento::AutoOcultar || a.cfg.barra.comportamento == Comportamento::AutoOcultar).unwrap_or(true);
+            unsafe { MsgWaitForMultipleObjects(0, null(), 0, if sondar { 40 } else { windows_sys::Win32::System::Threading::INFINITE }, QS_ALLINPUT) };
         }
         while unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) } != 0 {
             if msg.message == WM_QUIT {
@@ -942,7 +944,8 @@ impl App {
         if self.cfg.ocultar_barra_windows && self.tique % 4 == 0 {
             appbar::esconder_barra_windows();
         }
-        if self.cfg.seguir_fixados_windows && self.tique % 4 == 2 {
+        // A cada 10 s: le a pasta dos fixados do Windows, que quase nunca muda.
+        if self.cfg.seguir_fixados_windows && self.tique % 20 == 2 {
             self.sincronizar_fixados_windows();
         }
         // Tela cheia por monitor.
@@ -974,10 +977,8 @@ impl App {
             || self.docks.iter().any(|d| {
                 (d.oculta - if d.quer_oculta { 1.0 } else { 0.0 }).abs() > 0.001
                     || d.mudanca.is_some()
-                    || d.mouse.is_some()
                     || d.arrasto.is_some()
-                    || d.mola.0.abs() > 0.01
-                    || d.itens.iter().any(|it| (it.escala - 1.0).abs() > 0.001 || it.pulo > 0.0)
+                    || d.mexendo
             })
             || self.popup.as_ref().is_some_and(|p| p.anim < 1.0 || p.arrastando.is_some() || p.rolando || p.animando() || p.sub.as_ref().is_some_and(|s| s.rolando))
             || self.previa.is_some()
@@ -1167,7 +1168,8 @@ impl App {
             if d.mouse.is_some() && !d.sup.visivel {
                 d.mouse = None;
             }
-            if d.passo(&cfgd, animar, dt) {
+            d.mexendo = d.passo(&cfgd, animar, dt);
+            if d.mexendo {
                 d.sujo = true;
             }
             let _ = s;

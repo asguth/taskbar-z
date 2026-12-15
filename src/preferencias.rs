@@ -479,7 +479,9 @@ fn capsula_status(ui: &mut egui::Ui, txt: &str, cor: Color32, pulsar: bool) {
         }
         let respira = 0.5 + 0.5 * (t * std::f32::consts::TAU / 1.6).sin();
         p.circle_filled(c, 3.5 + 0.6 * respira, cor);
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
+        // 12 quadros/s bastam para uma onda lenta de 1,6 s (a 30/s, so a bolinha deixava a
+        // janela aberta em ~5% de um nucleo, redesenhando tudo).
+        ui.ctx().request_repaint_after(Duration::from_millis(80));
     } else {
         p.circle_filled(c, 6.0, cor.gamma_multiply(0.25));
         p.circle_filled(c, 3.5, cor);
@@ -1438,7 +1440,7 @@ impl Prefs {
             let cheia = Rect::from_min_size(barra.min, vec2(barra.width() * fracao, barra.height()));
             p.rect_filled(cheia, CornerRadius::same(8), if m.ativo { rgb(crate::logo::MARCA[0]) } else { FRACO });
             ui.add_space(4.0);
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
         });        let capturando = self.capturando;
         let mut novo: Option<String> = None;
         let mut iniciar = false;

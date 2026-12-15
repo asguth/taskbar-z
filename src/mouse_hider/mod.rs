@@ -49,14 +49,32 @@ pub fn configurar(ativo: bool, segundos: u32) {
     }
     if !INICIADO.swap(true, Ordering::SeqCst) {
         cursor::restaurar_se_ficou_escondido();
-        std::thread::Builder::new()
+        let t = std::thread::Builder::new()
             .name("mouse-hider".into())
             .spawn(|| loop {
                 tique();
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::park_timeout(espera());
             })
             .expect("thread do mouse hider");
+        let _ = LINHA.set(t.thread().clone());
+    } else if let Some(t) = LINHA.get() {
+        t.unpark();
     }
+}
+
+static LINHA: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
+
+/// Quanto dormir ate o proximo tique: escondido, 50 ms (volta no primeiro movimento); visivel,
+/// so ate a hora de esconder (no maximo 1 s), em vez de olhar 20 vezes por segundo.
+fn espera() -> Duration {
+    if !ATIVO.load(Ordering::SeqCst) {
+        return Duration::from_secs(1);
+    }
+    if cursor::escondido() || manual().is_some() {
+        return Duration::from_millis(50);
+    }
+    let falta = (SEGUNDOS.load(Ordering::SeqCst) * 1000).saturating_sub(ocioso_ms());
+    Duration::from_millis(falta.clamp(50, 1000) as u64)
 }
 
 pub fn ativo() -> bool {
@@ -89,6 +107,10 @@ pub fn esconder_agora() {
     }
     *manual() = Some(ticks());
     cursor::esconder();
+    // Acorda a linha: escondido, ela precisa olhar o mouse a cada 50 ms.
+    if let Some(t) = LINHA.get() {
+        t.unpark();
+    }
     log("cursor escondido pelo atalho");
 }
 

@@ -90,6 +90,9 @@ pub struct Dock {
     pub sujo: bool,
     /// Mola do padding do painel (posicao extra, velocidade): cresce no hover, como no CSS.
     pub mola: (f32, f32),
+    /// Lupa, pulo ou mola ainda andando no ultimo passo (com o mouse parado em cima, a dock
+    /// para de pedir quadros).
+    pub mexendo: bool,
 }
 
 /// Pose do icone durante a animacao de abrir: (desvio ao longo da dock, altura extra, escala,
@@ -137,6 +140,7 @@ impl Dock {
             comprimento: 0.0,
             sujo: true,
             mola: (0.0, 0.0),
+            mexendo: false,
         }
     }
 
