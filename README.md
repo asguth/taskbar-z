@@ -72,7 +72,7 @@ Taskbar Z doesn't touch File Explorer. For a modern, fast and good-looking file 
   <a href="https://github.com/Koimsurai/Arke/releases/latest"><b>⬇ Get Arke</b></a> · <a href="https://github.com/Koimsurai/Arke">github.com/Koimsurai/Arke</a>
 </p>
 
-The Taskbar Z installer offers to open Arke's page at the end, and **Preferences → Explorer** has a link to it too.
+On a fresh install, the Taskbar Z installer offers to open Arke's page, and **Preferences → Explorer** has a link to it too.
 
 ### And more
 - **Mouse Hider** built in (off by default): hides the idle cursor, with a global shortcut to hide it instantly.
@@ -107,12 +107,12 @@ Measured on version 0.2.0-beta with 3 monitors (2560×1080 + 1366×768 + 900×14
 ## Installation
 
 1. Download **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (always the latest version; each [release](https://github.com/asguth/taskbar-z/releases/latest) also has it as `TaskbarZ-Setup-<version>.exe`, with its `.sha256`).
-2. Run it. The setup wizard follows the Windows light or dark theme and installs per user (no administrator needed) to `%LocalAppData%\Programs\TaskbarZ`, with a Start menu shortcut (and, if you want, one on the desktop). It starts with Windows.
+2. Run it. It installs per user (no administrator needed) to `%LocalAppData%\Programs\TaskbarZ`, adds a Start menu shortcut and starts with Windows.
 3. Taskbar Z opens with a short tutorial. You can skip it.
 4. Optional: get [Arke](https://github.com/Koimsurai/Arke) for a modern File Explorer.
 
 **Updates** install by themselves in the background (Preferences → General → Update automatically).
-**Uninstall:** Settings → Apps → Installed apps → Taskbar Z → Uninstall. It asks whether to keep your settings for next time.
+**Uninstall:** Settings → Apps → Installed apps → Taskbar Z → Uninstall.
 **Get the Windows taskbar back at any time:** right-click the menu bar → **Quit Taskbar Z**.
 
 ### Requirements
@@ -170,7 +170,7 @@ cargo build --release
 .\target\release\TaskbarZ.exe              # the shell (menu bar + dock)
 .\target\release\TaskbarZ.exe --config     # Preferences
 .\target\release\TaskbarZ.exe --sair       # quit and restore the Windows taskbar
-.\empacotar.ps1                            # builds dist\TaskbarZ-Setup-<version>.exe (needs Inno Setup 6.7.4+)
+.\empacotar.ps1                            # builds dist\TaskbarZ-Setup-<version>.exe
 ```
 
 **Releases are built by GitHub Actions**, on a clean Windows machine, straight from the tagged commit ([workflow](.github/workflows/release.yml)). Each release links its build log and lists the installer's SHA-256 so you can check that what you downloaded is exactly what was built from this code.
@@ -183,7 +183,7 @@ Settings and logs: `%AppData%\TaskbarZ\`. The app icon is generated from the log
 | `src/shell` | Menu bar, dock, menus and thumbnails (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Preferences window (egui) |
 | `src/i18n.rs` | Languages (pt-BR source, English and Spanish) |
-| `installer` | Inno Setup script for the per-user installer (`taskbarz.iss`) and its wizard images |
+| `instalador` | Per-user installer with auto-update |
 | `src/atualizacao.rs` | Automatic updates from GitHub releases |
 
 ## Known limitations

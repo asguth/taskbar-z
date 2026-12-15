@@ -72,7 +72,7 @@ O Taskbar Z não mexe no Explorador de Arquivos. Para um gerenciador de arquivos
   <a href="https://github.com/Koimsurai/Arke/releases/latest"><b>⬇ Baixar o Arke</b></a> · <a href="https://github.com/Koimsurai/Arke">github.com/Koimsurai/Arke</a>
 </p>
 
-O instalador do Taskbar Z oferece abrir a página do Arke no final, e **Preferências → Explorer** também tem o link.
+Na instalação nova, o instalador do Taskbar Z oferece abrir a página do Arke, e **Preferências → Explorer** também tem o link.
 
 ### E mais
 - **Mouse Hider** embutido (desligado por padrão): esconde o cursor parado, com atalho global para esconder na hora.
@@ -107,12 +107,12 @@ Medido na versão 0.2.0-beta com 3 monitores (2560×1080 + 1366×768 + 900×1440
 ## Instalação
 
 1. Baixe o **[`TaskbarZ-Setup.exe`](https://github.com/asguth/taskbar-z/releases/latest/download/TaskbarZ-Setup.exe)** (sempre a versão mais recente; cada [release](https://github.com/asguth/taskbar-z/releases/latest) também traz o arquivo como `TaskbarZ-Setup-<versão>.exe`, com o `.sha256`).
-2. Rode. O assistente segue o tema claro ou escuro do Windows e instala só para o seu usuário (sem administrador) em `%LocalAppData%\Programs\TaskbarZ`, com atalho no Menu Iniciar (e, se quiser, na área de trabalho). Ele abre com o Windows.
+2. Rode. Ele instala só para o seu usuário (sem administrador) em `%LocalAppData%\Programs\TaskbarZ`, cria o atalho no Menu Iniciar e abre com o Windows.
 3. O Taskbar Z abre com um tutorial curto. Dá para pular.
 4. Opcional: instale o [Arke](https://github.com/Koimsurai/Arke) para ter um Explorador de Arquivos moderno.
 
 **Atualizações** se instalam sozinhas em segundo plano (Preferências → Geral → Atualizar automaticamente).
-**Desinstalar:** Configurações → Aplicativos → Aplicativos instalados → Taskbar Z → Desinstalar. Ele pergunta se guarda suas configurações para a próxima vez.
+**Desinstalar:** Configurações → Aplicativos → Aplicativos instalados → Taskbar Z → Desinstalar.
 **Voltar para a barra do Windows a qualquer momento:** botão direito na barra de menus → **Sair do Taskbar Z**.
 
 ### Requisitos
@@ -170,7 +170,7 @@ cargo build --release
 .\target\release\TaskbarZ.exe              # o shell (barra + dock)
 .\target\release\TaskbarZ.exe --config     # Preferências
 .\target\release\TaskbarZ.exe --sair       # fecha e devolve a barra do Windows
-.\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe (precisa do Inno Setup 6.7.4+)
+.\empacotar.ps1                            # gera dist\TaskbarZ-Setup-<versão>.exe
 ```
 
 **As releases são compiladas pelo GitHub Actions**, numa máquina Windows limpa, direto do commit da tag ([workflow](.github/workflows/release.yml)). Cada release traz o link do log da compilação e o SHA-256 do instalador, para você conferir que o que baixou é exatamente o que saiu deste código.
@@ -183,7 +183,7 @@ Configuração e log: `%AppData%\TaskbarZ\`. O ícone do app sai do logo desenha
 | `src/shell` | Barra de menus, dock, menus e miniaturas (Win32 + tiny-skia) |
 | `src/preferencias.rs` | Janela de Preferências (egui) |
 | `src/i18n.rs` | Idiomas (português como fonte, inglês e espanhol) |
-| `installer` | Script do Inno Setup do instalador por usuário (`taskbarz.iss`) e as imagens do assistente |
+| `instalador` | Instalador por usuário com atualização automática |
 | `src/atualizacao.rs` | Atualização automática pelas releases do GitHub |
 
 ## Limites conhecidos

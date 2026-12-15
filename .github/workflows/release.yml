@@ -1,7 +1,7 @@
 # Compila o Taskbar Z numa maquina Windows limpa do GitHub e publica a release.
 #
 #   git tag -a v0.3.0-beta -m "notas da versao"  &&  git push origin v0.3.0-beta
-#     -> compila, monta o instalador (Inno Setup, installer/taskbarz.iss), confere a versao, cria a
+#     -> compila, monta o instalador (crate instalador), confere a versao, cria a
 #        release (notas = mensagem da tag) com o instalador e o SHA-256, marcada como Latest (o
 #        atualizador automatico procura a Latest). Tambem sobe TaskbarZ-Setup.exe (sem a versao no
 #        nome) para o link fixo .../releases/latest/download/TaskbarZ-Setup.exe do README.
@@ -52,10 +52,6 @@ jobs:
             Write-Error "A tag $tag nao bate com a versao do Cargo.toml (v${{ steps.versao.outputs.versao }})."
             exit 1
           }
-
-      # O instalador (installer/taskbarz.iss) precisa do Inno Setup 6.7.4 ou mais novo.
-      - name: Instalar o Inno Setup
-        uses: ./.github/actions/install-inno-setup
 
       - name: Compilar (exe e instalador)
         shell: pwsh

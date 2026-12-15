@@ -1,5 +1,5 @@
 [workspace]
-members = ["."]
+members = [".", "instalador"]
 default-members = ["."]
 
 [package]

@@ -1,6 +1,6 @@
 //! Atualizacao automatica pelas releases do GitHub: le a ultima release, compara com a versao
-//! deste exe e, se for mais nova, baixa o instalador (TaskbarZ-Setup-*.exe, Inno Setup) e roda em
-//! modo silencioso. O instalador fecha o Taskbar Z, troca o exe e abre a versao nova (/LAUNCH).
+//! deste exe e, se for mais nova, baixa o instalador (TaskbarZ-Setup-*.exe) e roda em modo
+//! silencioso. O instalador fecha o Taskbar Z, troca os arquivos e abre a versao nova.
 //!
 //! O download usa o curl.exe que vem no Windows 10/11 (sem pilha HTTP propria no exe).
 
@@ -123,9 +123,7 @@ pub fn instalar(r: &Release) -> Result<(), String> {
         return Err("download incompleto".into());
     }
     log(&format!("atualizacao: instalando {} ({})", r.versao, destino.display()));
-    std::process::Command::new(&destino)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LAUNCH"])
-        .spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
+    std::process::Command::new(&destino).arg("--silencioso").spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
     Ok(())
 }
 
