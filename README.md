@@ -1,14 +1,14 @@
 <p align="right"><b>English</b> · <a href="README.pt-BR.md">Português</a></p>
 
 <p align="center">
-  <img src="assets/readme/cover.png" alt="Taskbar Z — macOS-style Liquid Glass menu bar and dock replacing the Windows 11 taskbar" width="100%">
+  <img src="assets/readme/cover.png" alt="Taskbar Z on Windows 11: Liquid Glass menu bar, Z menu, calendar and dock" width="100%">
 </p>
 
 <h1 align="center">Taskbar Z</h1>
 
 <p align="center">
   <b>A Liquid Glass menu bar and dock for Windows 11.</b><br>
-  A free, open-source Windows 11 taskbar replacement with a macOS-style top menu bar and an animated dock, built for multi-monitor setups.
+  A free, open-source replacement for the Windows 11 taskbar, inspired by macOS and built for multiple monitors.
 </p>
 
 <p align="center">
@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/asguth/taskbar-z/releases/latest"><b>⬇ Download for Windows 11</b></a> ·
-  <a href="#features">Features</a> ·
+  <a href="https://github.com/asguth/taskbar-z/releases/latest"><b>Download for Windows 11</b></a> ·
+  <a href="#what-it-does">Features</a> ·
   <a href="#performance">Performance</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#faq">FAQ</a> ·
@@ -30,105 +30,73 @@
 
 ---
 
-## Why Taskbar Z?
+## What it does
 
-Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar and dock and with **glass** surfaces: real DWM blur under a translucent body shaped like a lens, thinner at the edges, with light catching the rim from above and a slight color split. It runs as a native Rust app with no Electron and no background browser, and it doesn't depend on Windhawk or any mod loader.
+Taskbar Z replaces the Windows 11 taskbar with a menu bar at the top and a dock at the bottom (or on either side), on the monitors you choose. It is a native Rust app: no Electron, no browser running behind it, no Windhawk or mod loader.
 
-- 🪟 **Menu bar on top**, with the focused app's real menus, status icons and a calendar on the clock.
-- 🚀 **Dock at the bottom** (or on the left or right), with magnification, live window thumbnails and drag-and-drop pinning.
-- 🪄 **macOS-style window animations**: windows minimize into the dock with the Genie effect and come back the same way, drawn from the window's real image at full resolution and the monitor's refresh rate.
-- 🗂 **Want a modern File Explorer too?** Pair it with [Arke](https://github.com/Koimsurai/Arke) (see [below](#file-explorer-arke)).
-- 📈 **And a better Task Manager?** We recommend [Argus](https://github.com/Ray-lea/Argus) (see [below](#task-manager-argus)).
-- 🖥 **Multi-monitor first**: choose which displays get the bar and the dock, and give each dock its own windows.
-- 🌎 **11 languages**: English, Português, Español, Deutsch, Français, Русский, 日本語, 한국어, 简体中文, 繁體中文 and ไทย, or follow the Windows display language.
-- 🔒 **Always reversible**: quit Taskbar Z and the Windows taskbar and cursor go back to factory defaults, even after a crash.
+Quit it and the Windows taskbar and cursor go back to normal, even after a crash.
 
-## Features
+### Liquid Glass
+
+Menu bar, dock, menus, thumbnails and Preferences share one glass material. Windows blurs what is behind the window, and Taskbar Z draws a lens on top: thinner at the edges, lit from above, with a slight color split on the rim. Transparency, blur, rim light and tint are sliders in **Preferences → Appearance**, in light or dark.
+
+Windows only hands apps an already blurred background, so the glass doesn't bend what is behind it the way Apple's does.
 
 ### Menu bar
-- **Z menu**: About This PC, System Settings, Microsoft Store, Task Manager, Sleep, Restart, Shut Down, Lock and Sign Out.
-- **Focused app name and menus** (File, Edit, View, Window, Help). Classic Win32 apps show their **real native menus**.
-- **Status icons**:
-  - Network, with an on/off switch.
-  - Displays, with per-monitor DDC/CI brightness, projection mode and dark mode.
-  - Power, with power plans and battery.
-  - Sound, with volume, mute and output device. Scroll the wheel over the icon to change the volume.
-  - Bluetooth, with paired and nearby devices; the Network menu lists Wi-Fi networks on PCs with Wi-Fi.
-  - Notification area (including File Explorer icons such as Bluetooth Devices), keyboard language and Mouse Hider.
-  - Drag them to reorder in Preferences → Menu Bar.
-- **Animated icons**: state changes morph and each icon has its own touch (the Z spins, the tray arrow flips, network sends waves, sound beats).
-- **Control Center**: Wi-Fi, Bluetooth, Hotspot, Do Not Disturb, brightness, volume, microphone and now playing.
-- **Calendar**: rest the mouse on the clock to see it. With a menu open, hovering another item switches menus, just like macOS.
+
+- The focused app's name and menus. Classic Win32 apps show their own native menus.
+- Status icons you can drag to reorder: network, Bluetooth, displays (DDC/CI brightness per monitor), power, sound, tray and keyboard language.
+- Control Center with Wi-Fi, Bluetooth, hotspot, Do Not Disturb, brightness, volume, microphone and now playing.
+- Calendar on the clock, and a Z menu with system settings, sleep, restart and shut down.
 
 ### Dock
-- Start button, pinned apps, open apps with indicators, and the Recycle Bin.
-- **Magnification**, the app name on hover and **live window thumbnails**.
-- **Pinning and order**:
-  - Drag to reorder, or drag out to unpin.
-  - Drop files from File Explorer to pin them.
-  - Add separators from the right-click menu.
-- Context menu: Run Again, Run as Administrator, Options, the program's own menu, Keep in Dock and Quit.
-- Position: bottom, left or right. Behavior: **Fixed** (reserves space), **Auto-hide** (with show/hide delays) or **Overlay**. It hides automatically for full-screen apps.
-- **Launch animations**: Bounce (macOS), Pulse, Shake, Blink, Rise or None (Preferences → Animations).
+
+- Pinned and open apps, magnification, live window thumbnails and the Recycle Bin.
+- Drag to reorder, drag out to unpin, drop a file to pin it. Separators are in the right-click menu.
+- Fixed, auto-hide or overlay. It hides by itself for full-screen apps.
+- Each monitor's dock can show only the windows on that monitor.
 
 ### Window animations
-Inspired by macOS, drawn from the window's real image at full resolution, with smooth edges, at the monitor's refresh rate (**Preferences → Animations**, with a live preview of each option):
-- **Minimize**: **Genie** (the window bends and drains into its dock icon, using the window's real image) or **Scale**.
-- **Restore from the dock**: the Genie in reverse, coming out of the icon.
-- **Open from the dock**: the app's first window comes out of its icon.
 
-Maximizing and closing stay instant, like Windows does: Taskbar Z never draws over a window that is already open.
+- Minimize with **Genie** or **Scale**, drawn on the GPU from the window's real image. Restoring from the dock plays it backwards.
+- Apps opened from the dock come out of their icon, which can bounce, pulse, shake, blink or rise.
+- Maximizing and closing stay instant. The Windows minimize animation is turned off only while Taskbar Z is running with its own.
 
-While it's on, the Windows minimize/maximize animation is turned off for the session only; it comes back when you pick None or quit Taskbar Z.
+### Everything else
 
-### File Explorer: Arke
-Taskbar Z doesn't touch File Explorer. For a modern, fast and good-looking file manager that fits right in with the menu bar and the dock, we recommend **[Arke](https://github.com/Koimsurai/Arke)**, a separate open-source project built in Rust: tabs, quick look, themes and instant search.
-
-<p>
-  <a href="https://github.com/Koimsurai/Arke/releases/latest"><b>⬇ Get Arke</b></a> · <a href="https://github.com/Koimsurai/Arke">github.com/Koimsurai/Arke</a>
-</p>
-
-On a fresh install, the Taskbar Z installer offers to open Arke's page, and **Preferences → Arke** has a link to it too.
-
-### Task manager: Argus
-For a fast, modern Task Manager we recommend **[Argus](https://github.com/Ray-lea/Argus)**, a separate open-source project built in Rust: it opens in under a second, keeps 30 days of usage history, shows which process is locking a file, lists ports and connections, and reads CPU temperature and disk health. It can replace Task Manager (Ctrl+Shift+Esc), and then the Task Manager item in the Z menu opens it too.
-
-<p>
-  <a href="https://github.com/Ray-lea/Argus/releases/latest"><b>⬇ Get Argus</b></a> · <a href="https://github.com/Ray-lea/Argus">github.com/Ray-lea/Argus</a>
-</p>
-
-**Preferences → Argus** has the details and the link.
-
-### And more
-- **Mouse Hider** built in (off by default): hides the idle cursor, with a global shortcut to hide it instantly.
-- **Adjustable background blur**, from sharp to fully blurred (Preferences → Appearance).
-- **Preferences** in a glass window with a live preview: the dock and the menu bar show up while you move the sliders.
-- **First-run tutorial**, which you can replay from General.
-- **Settings backup**: automatic copies before every update, plus export and import.
-- **Automatic updates** from GitHub releases, plus an optional **test channel (RC)** to get release candidates early (Preferences → About).
-- An optional **Windows service** that reopens Taskbar Z at every sign-in and after a crash.
+- **Mouse Hider** (off by default) hides the idle cursor and has a global shortcut.
+- **11 languages**: English, Português, Español, Deutsch, Français, Русский, 日本語, 한국어, 简体中文, 繁體中文 and ไทย.
+- **Automatic updates** from GitHub releases, with an optional test channel (RC).
+- **Settings backup** before every update, plus export and import.
+- An optional **Windows service** reopens Taskbar Z at sign-in and after a crash.
 
 <p align="center">
-  <img src="assets/readme/preferences.png" alt="Taskbar Z Preferences window in English with language, startup and Windows service settings" width="720">
+  <img src="assets/readme/preferences.png" alt="Taskbar Z Preferences window made of Liquid Glass, with language, startup and Windows service settings" width="760">
 </p>
+
+### Goes well with
+
+Two separate open-source projects, also in Rust:
+
+- **[Arke](https://github.com/Koimsurai/Arke)**, a file manager with tabs, quick look, themes and instant search. Taskbar Z doesn't touch File Explorer.
+- **[Argus](https://github.com/Ray-lea/Argus)**, a task manager with 30 days of usage history. If it replaces Task Manager, the Z menu opens it too.
 
 ## Performance
 
-Taskbar Z is a native Rust app. There's no Electron, no web view and no runtime to load: it draws its own glass with [tiny-skia](https://github.com/linebender/tiny-skia) and lets the Windows compositor (DWM) do the blur. When nothing is moving, it sleeps until Windows sends it a message. Animations run in step with the monitor's refresh rate and stop as soon as they end.
+When nothing moves, Taskbar Z sleeps until Windows sends it a message. Animations follow the monitor's refresh rate and stop when they end.
 
-Measured on version 0.3.2 with 3 monitors (2560×1080 + 1366×768 + 900×1440), on 2026-12-15:
+Measured on 0.4.0 with 3 monitors (2560×1080, 1366×768 and 900×1440), on 2026-12-22, with the PC in normal use:
 
 | | Usage |
 |---|---|
-| CPU, idle (menu bar + dock on all 3 monitors, both on auto-hide), 60 s | **~0.065%** of the CPU (0.8% of one core) |
-| CPU with the mouse resting on the dock | ~0.03% of the CPU |
-| Window animations (Genie, Scale, open from the dock) | **at the monitor's refresh rate** (55–60 fps on 60 Hz), drawn on the GPU at full resolution, ~0.2 ms of work per frame |
-| Memory (private) | **~150 MB** with window animations on (they keep a picture of recent and minimized windows, ~10 MB each on a large window); ~70 MB with them off |
-| Preferences window (only while open) | ~120 MB, 0.17% CPU |
-| Windows service (optional) | ~2 MB, 0% CPU |
-| Download | 9.6 MB installer (app 9.3 MB) |
+| CPU, bar and dock on all 3 monitors, both on auto-hide | **0.05% to 0.16%** of the CPU (0.6% to 1.9% of one core) |
+| Drawing the dock's glass | ~0.08 ms (0.73 ms in 0.3.2) |
+| Window animations | ~60 fps on a 60 Hz monitor, ~0.2 ms of work per frame |
+| Memory (private) | **~150 MB** with window animations on, since they keep pictures of recent windows |
+| Preferences, only while open | ~120 MB |
+| App size | 9.4 MB |
 
-<sub>Test machine: AMD Ryzen 5 1600 (6 cores / 12 threads), 24 GB RAM, Windows 11. Memory grows with the number and resolution of monitors, since each bar and dock keeps its own image.</sub>
+<sub>AMD Ryzen 5 1600 (12 threads), 24 GB of RAM, Windows 11. Memory grows with the number and resolution of the monitors.</sub>
 
 ## Installation
 
@@ -150,7 +118,7 @@ Measured on version 0.3.2 with 3 monitors (2560×1080 + 1366×768 + 900×1440), 
 <details>
 <summary><b>Does it work on Windows 10?</b></summary>
 
-Taskbar Z is built for **Windows 11**. It relies on Windows 11 DWM materials (Mica, acrylic backdrops, rounded corners).
+Taskbar Z is built for **Windows 11**. It relies on the Windows 11 compositor for the background blur.
 </details>
 
 <details>
@@ -179,7 +147,7 @@ English, Português (Brasil), Español, Deutsch, Français, Русский, 日�
 
 ## VirusTotal
 
-Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) automatically by the [release workflow](.github/workflows/release.yml). If any antivirus flags it, the release is held as a draft and never published. Compare the SHA-256 below (also in the release notes) with `Get-FileHash TaskbarZ-Setup.exe` in PowerShell.
+Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) automatically by the [release workflow](.github/workflows/release.yml). If any antivirus flags it, the release is held as a draft until it has been reviewed; known false positives are listed in the table. Compare the SHA-256 below (also in the release notes) with `Get-FileHash TaskbarZ-Setup.exe` in PowerShell.
 
 > New, unsigned programs sometimes get generic machine-learning detections (names ending in `!ml`, such as `Wacatac.B!ml`). These are false positives and are reported to the vendor whenever they show up.
 
@@ -253,4 +221,4 @@ Bug reports, ideas, translations and pull requests are welcome. See **[CONTRIBUT
 
 [GNU GPL v3](LICENSE). Icons by [Phosphor](https://phosphoricons.com) (MIT, `assets/icones/LICENSE-phosphor`). The Arke and Argus logos belong to their projects (AGPL-3.0, see `assets/arke` and `assets/argus`).
 
-<sub>Keywords: Windows 11 taskbar replacement, macOS menu bar for Windows, macOS dock for Windows 11, Liquid Glass Windows theme, Mica, transparent taskbar, multi-monitor taskbar, Rust desktop app, open source.</sub>
+<sub>Keywords: Windows 11 taskbar replacement, macOS menu bar for Windows, macOS dock for Windows 11, Liquid Glass for Windows, transparent taskbar, multi-monitor taskbar, Rust desktop app, open source.</sub>
