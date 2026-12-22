@@ -53,7 +53,7 @@ pub enum AnimacaoAbrir {
     Nenhuma,
 }
 
-/// Animacao das janelas (abrir, minimizar, restaurar, maximizar, fechar), no estilo do macOS.
+/// Animacao das janelas (abrir, minimizar e restaurar pela dock), no estilo do macOS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EfeitoJanela {
     /// Minimizar entorta a janela para dentro do icone, como o efeito Genio.
@@ -369,9 +369,14 @@ fn fixados_padrao() -> Vec<Fixado> {
 
 impl Config {
     pub fn carregar() -> Self {
-        let c = match fs::read_to_string(caminho()) {
-            Ok(texto) => ler_tolerante(texto.trim_start_matches('\u{feff}')),
-            Err(_) => Config::default(),
+        let c = match ler_arquivo() {
+            Ok(texto) => ler_tolerante(&texto),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    log(&format!("config nao pode ser lida, usando padrao: {e}"));
+                }
+                Config::default()
+            }
         }
         .normalizar();
         crate::i18n::definir(c.idioma);
@@ -428,9 +433,13 @@ impl Config {
     pub fn salvar(&self) {
         let mut c = self.clone();
         c.versao = env!("CARGO_PKG_VERSION").into();
-        if let Ok(antigo) = fs::read_to_string(caminho())
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(antigo.trim_start_matches('\u{feff}'))
-        {
+        let antigo = match ler_arquivo() {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            // Existe mas esta trancada: o que temos na memoria pode ser o padrao; nao grava por cima.
+            Err(e) => return log(&format!("config nao gravada (arquivo inacessivel): {e}")),
+        };
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&antigo) {
             let versao = v.get("versao").and_then(|x| x.as_str()).unwrap_or("antiga").to_string();
             if versao != c.versao {
                 guardar_backup(&antigo, &format!("antes-de-{}-de-{versao}", c.versao));
@@ -444,6 +453,19 @@ impl Config {
         if let Err(e) = r {
             log(&format!("falha ao salvar config: {e}"));
         }
+    }
+}
+
+/// O texto do config.json. Trancado por outro programa (antivirus, backup) = tenta por 0,5 s.
+fn ler_arquivo() -> std::io::Result<String> {
+    let mut tentativas = 10;
+    loop {
+        match fs::read(caminho()) {
+            Ok(b) => return Ok(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}').to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || tentativas == 0 => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+        tentativas -= 1;
     }
 }
 

@@ -32,7 +32,7 @@
 
 ## Why Taskbar Z?
 
-Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar and dock and with **glass** surfaces: real DWM blur under a dark smoky body, a soft light on top and a thin bright rim (inspired by [Glass Dock](https://github.com/Nixouuu/glass-dock)). It runs as a native Rust app with no Electron and no background browser, and it doesn't depend on Windhawk or any mod loader.
+Taskbar Z is a **Windows 11 taskbar replacement** inspired by the macOS menu bar and dock and with **glass** surfaces: real DWM blur under a translucent body shaped like a lens, thinner at the edges, with light catching the rim from above and a slight color split. It runs as a native Rust app with no Electron and no background browser, and it doesn't depend on Windhawk or any mod loader.
 
 - 🪟 **Menu bar on top**, with the focused app's real menus, status icons and a calendar on the clock.
 - 🚀 **Dock at the bottom** (or on the left or right), with magnification, live window thumbnails and drag-and-drop pinning.

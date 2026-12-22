@@ -79,7 +79,7 @@ pub fn fixados_do_windows() -> Option<Vec<String>> {
         if nome.is_empty() {
             continue;
         }
-        let caminho = if nome.len() > APPS.len() && nome[..APPS.len()].eq_ignore_ascii_case(APPS) { caminho_app(&nome[APPS.len()..]) } else { nome };
+        let caminho = if nome.get(..APPS.len()).is_some_and(|p| p.eq_ignore_ascii_case(APPS)) { caminho_app(&nome[APPS.len()..]) } else { nome };
         if !v.contains(&caminho) {
             v.push(caminho);
         }

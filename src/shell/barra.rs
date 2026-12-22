@@ -25,7 +25,6 @@ pub enum Parte {
     Volume,
     Bandeja,
     Teclado,
-    Busca,
     Central,
     Mouse,
     Relogio,
@@ -166,7 +165,7 @@ impl Barra {
         let flutuante = cfg.estilo == EstiloBarra::Flutuante;
         let alt = cfg.altura as f32 * s;
         let (fundo, raio) = if flutuante {
-            (ret(8.0 * s, 8.0 * s, w - 16.0 * s, alt).unwrap(), 16.0 * s)
+            (ret((8.0 * s).round(), (8.0 * s).round(), w - 2.0 * (8.0 * s).round(), alt.round()).unwrap(), 16.0 * s)
         } else {
             (ret(0.0, 0.0, w, alt).unwrap(), 0.0)
         };
@@ -258,7 +257,7 @@ impl Barra {
         let agora = Instant::now();
         let dt = agora.duration_since(self.ultimo_desenho).as_secs_f32().min(0.05);
         self.ultimo_desenho = agora;
-        let partes = self.partes.clone();
+        let partes = std::mem::take(&mut self.partes);
         for (r, p) in &partes {
             let ativo = aberto == Some(p);
             let sobre = self.hover.as_ref() == Some(p);
@@ -339,7 +338,7 @@ impl Barra {
             if let Some(v) = antigo {
                 let k = 1.0 - 0.55 * crate::shell::suavizar(ft);
                 let sai = Pose { sx: pose.sx * k, sy: pose.sy * k, alfa: (1.0 - ft * 1.6).max(0.0), graus: pose.graus - 25.0 * ft, ..pose };
-                pintar_icone(&mut self.sup.pix, p, Some(v), d, e, cor, g, cx, cy, s, sai);
+                pintar_icone(&mut self.sup.pix, p, Some(v), d, cor, g, cx, cy, s, sai);
             }
             let pose = if antigo.is_some() {
                 let k = 0.45 + 0.55 * crate::shell::mola(ft);
@@ -365,12 +364,12 @@ impl Barra {
                 }
                 _ => {}
             }
-            pintar_icone(&mut self.sup.pix, p, visual, d, e, cor, g, cx, cy, s, pose);
+            pintar_icone(&mut self.sup.pix, p, visual, d, cor, g, cx, cy, s, pose);
         }
 
-        let desfoque = e.forca_desfoque;
-        let forma = (fundo.left() as i32, fundo.top() as i32, fundo.width() as i32, fundo.height() as i32, raio as i32);
-        self.sup.definir_desfoque(desfoque, &[forma]);
+        self.partes = partes;
+
+        self.sup.definir_desfoque(e.forca_desfoque, fundo, raio);
         self.sup.apresentar();
         self.sujo = false;
     }
@@ -383,7 +382,6 @@ impl Barra {
         self.partes.iter().find(|(_, q)| q == p).map(|(r, _)| *r)
     }
 }
-
 
 fn comalfa(c: Color, a: f32) -> Color {
     let mut c = c;
@@ -436,7 +434,6 @@ fn visual_da_parte(p: &Parte, d: &Dados) -> Option<Visual> {
             (nome, false)
         }
         Parte::Bandeja => ("triangulo-baixo", true),
-        Parte::Busca => ("magnifying-glass", false),
         Parte::Central => ("sliders-horizontal", false),
         Parte::Mouse => ("cursor", d.mouse_hider),
         _ => return None,
@@ -510,7 +507,7 @@ fn pose_da_parte(p: &Parte, a: &AnimIcone, s: f32, entrada: f32) -> Pose {
 /// Desenha o icone da parte em (cx, cy) com a pose. Fora da pose normal, desenha numa camada
 /// propria e compoe girado/escalado/esmaecido (com filtro, sem serrilhado).
 #[allow(clippy::too_many_arguments)]
-fn pintar_icone(pix: &mut Pixmap, p: &Parte, visual: Option<Visual>, d: &Dados, e: &Estilo, cor: Color, g: f32, cx: f32, cy: f32, s: f32, pose: Pose) {
+fn pintar_icone(pix: &mut Pixmap, p: &Parte, visual: Option<Visual>, d: &Dados, cor: Color, g: f32, cx: f32, cy: f32, s: f32, pose: Pose) {
     let direto = |alvo: &mut Pixmap, x: f32, y: f32| match p {
         Parte::Logo => {
             let t = 15.0 * s;
@@ -533,7 +530,6 @@ fn pintar_icone(pix: &mut Pixmap, p: &Parte, visual: Option<Visual>, d: &Dados, 
             }
         }
     };
-    let _ = e;
     if pose.normal() {
         direto(pix, cx, cy);
         return;

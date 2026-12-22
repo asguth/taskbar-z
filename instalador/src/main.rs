@@ -79,6 +79,8 @@ fn main() {
                 esperar_shell();
             }
             liberar_servico();
+            // A atualizacao automatica le o codigo para nao dizer "instalado".
+            std::process::exit(1);
         }
     }
 }
@@ -101,14 +103,24 @@ fn instalar(destino: &Path, atualizando: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Grava o arquivo; se estiver em uso (o servico roda o mesmo exe), renomeia o velho antes.
+/// Grava ao lado e troca pelo antigo no fim: disco cheio ou falha no meio nao deixa um exe pela
+/// metade. Em uso (o servico roda o mesmo exe), o antigo e renomeado antes.
 fn gravar(caminho: &Path, dados: &[u8]) -> Result<(), String> {
-    if std::fs::write(caminho, dados).is_ok() {
+    let novo = caminho.with_extension("new");
+    let erro = |e: std::io::Error| {
+        let _ = std::fs::remove_file(&novo);
+        format!("gravar {}: {e}", caminho.display())
+    };
+    std::fs::write(&novo, dados).map_err(erro)?;
+    if std::fs::rename(&novo, caminho).is_ok() {
         return Ok(());
     }
     let velho = caminho.with_extension(format!("old-{}", std::process::id()));
-    std::fs::rename(caminho, &velho).map_err(|e| format!("{} em uso: {e}", caminho.display()))?;
-    std::fs::write(caminho, dados).map_err(|e| format!("gravar {}: {e}", caminho.display()))
+    std::fs::rename(caminho, &velho).map_err(erro)?;
+    std::fs::rename(&novo, caminho).map_err(|e| {
+        let _ = std::fs::rename(&velho, caminho);
+        erro(e)
+    })
 }
 
 /// Restos de atualizacoes anteriores (exes renomeados que ja nao estao em uso).

@@ -245,6 +245,10 @@ impl Cena {
             })();
             if cena.is_none() {
                 wm::DestroyWindow(jan);
+                // Driver atualizado ou GPU reiniciada: a proxima animacao cria outro dispositivo.
+                if disp.device.GetDeviceRemovedReason().is_err() {
+                    DISPOSITIVO.with(|d| *d.borrow_mut() = None);
+                }
                 return None;
             }
             // Logo abaixo da dock: a janela entra "atras" do icone, como no macOS.

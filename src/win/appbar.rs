@@ -1,8 +1,6 @@
 //! AppBar (o modo "fixa": reserva espaco e janelas maximizadas param antes da barra) e o
 //! esconder/restaurar da barra de tarefas original do Windows.
 
-use std::ptr::null_mut;
-
 use windows_sys::Win32::Foundation::*;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::UI::Shell::*;
@@ -141,15 +139,15 @@ fn liberar_area_de_trabalho() {
                 ABE_LEFT
             };
             let mudou = match lado {
-                ABE_BOTTOM if w.bottom < m.bottom && nossa_appbar_em(m, ABE_BOTTOM).is_none() => {
+                ABE_BOTTOM if w.bottom < m.bottom && !nossa_appbar_em(m, ABE_BOTTOM) => {
                     w.bottom = m.bottom;
                     true
                 }
-                ABE_LEFT if w.left > m.left && nossa_appbar_em(m, ABE_LEFT).is_none() => {
+                ABE_LEFT if w.left > m.left && !nossa_appbar_em(m, ABE_LEFT) => {
                     w.left = m.left;
                     true
                 }
-                ABE_RIGHT if w.right < m.right && nossa_appbar_em(m, ABE_RIGHT).is_none() => {
+                ABE_RIGHT if w.right < m.right && !nossa_appbar_em(m, ABE_RIGHT) => {
                     w.right = m.right;
                     true
                 }
@@ -164,9 +162,8 @@ fn liberar_area_de_trabalho() {
 }
 
 /// Alguma janela nossa registrada como appbar naquela borda do monitor?
-fn nossa_appbar_em(m: RECT, lado: u32) -> Option<()> {
-    let nossas = NOSSAS.lock().ok()?;
-    nossas.iter().any(|&(_, mm, l)| l == lado && mm.left == m.left && mm.top == m.top && mm.right == m.right && mm.bottom == m.bottom).then_some(())
+fn nossa_appbar_em(m: RECT, lado: u32) -> bool {
+    NOSSAS.lock().is_ok_and(|v| v.iter().any(|&(_, mm, l)| l == lado && mm.left == m.left && mm.top == m.top && mm.right == m.right && mm.bottom == m.bottom))
 }
 
 /// Bordas (monitor, lado) onde a barra ou a dock do Taskbar Z reservam espaco.
@@ -190,11 +187,9 @@ fn sumir(b: HWND) {
 
 /// Chamado pelo gancho de EVENT_OBJECT_SHOW: se for a barra do Windows, some na hora.
 pub fn barra_windows_apareceu(hwnd: HWND) {
-    if !barra_windows_escondida() {
-        return;
-    }
+    // A sentinela (disco) por ultimo: o gancho avisa de toda janela do sistema que aparece.
     let c = super::janelas::classe(hwnd);
-    if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !super::bandeja::e_nossa(hwnd) {
+    if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") && !super::bandeja::e_nossa(hwnd) && barra_windows_escondida() {
         sumir(hwnd);
     }
 }
@@ -223,7 +218,6 @@ pub fn restaurar_barra_windows() -> bool {
             ShowWindow(b, SW_SHOWNA);
         }
     }
-    let _ = null_mut::<u8>();
     estava
 }
 

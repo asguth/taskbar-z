@@ -68,7 +68,7 @@ static LINHA: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::ne
 /// so ate a hora de esconder (no maximo 1 s), em vez de olhar 20 vezes por segundo.
 fn espera() -> Duration {
     if !ATIVO.load(Ordering::SeqCst) {
-        return Duration::from_secs(1);
+        return Duration::from_secs(3600); // ligar acorda a linha (configurar)
     }
     if cursor::escondido() || manual().is_some() {
         return Duration::from_millis(50);

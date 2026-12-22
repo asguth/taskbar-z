@@ -27,6 +27,12 @@ mod win;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tem = |a: &str| args.iter().any(|x| x == a);
+    // "--reiniciar PID" e "--reparar-barra PID": espera aquele processo sair.
+    let esperar = |a: &str| {
+        if let Some(pid) = args.iter().position(|x| x == a).and_then(|i| args.get(i + 1)?.parse().ok()) {
+            esperar_sair(pid);
+        }
+    };
 
     if let Some(i) = args.iter().position(|a| a == "--makeicon") {
         let destino = args.get(i + 1).map_or("assets/TaskbarZ.ico", String::as_str);
@@ -41,7 +47,7 @@ fn main() {
 
     // Idioma da interface antes de qualquer janela ou aviso (o servico roda como SYSTEM: fica de fora).
     if !tem("--servico") {
-        let _ = config::Config::carregar();
+        config::Config::carregar();
     }
 
     let codigo = if tem("--servico") {
@@ -52,11 +58,7 @@ fn main() {
         resultado(servico::remover(), i18n::tr("Serviço do Taskbar Z removido."))
     } else if tem("--config") {
         // Reaberta depois de atualizar: espera a janela antiga liberar a trava de janela unica.
-        if let Some(i) = args.iter().position(|a| a == "--reiniciar")
-            && let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok())
-        {
-            esperar_sair(pid);
-        }
+        esperar("--reiniciar");
         preferencias::rodar()
     } else if tem("--sair") {
         // Fecha o shell que estiver rodando, pelo caminho normal (restaura tudo). Com o servico
@@ -84,12 +86,10 @@ fn main() {
         mouse_hider::cursor::restaurar();
         win::appbar::reparar_barra_vazia();
         0
-    } else if let Some(i) = args.iter().position(|a| a == "--reparar-barra") {
+    } else if tem("--reparar-barra") {
         // Chamado pelo shell ao sair: espera ele fechar e, se a barra do Windows voltou vazia,
         // reinicia o Explorer.
-        if let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok()) {
-            esperar_sair(pid);
-        }
+        esperar("--reparar-barra");
         win::appbar::reparar_barra_vazia();
         0
     } else {
@@ -98,11 +98,7 @@ fn main() {
         if atualizacao::instalado() && win::sistema::autostart() {
             win::sistema::definir_autostart(true);
         }
-        if let Some(i) = args.iter().position(|a| a == "--reiniciar")
-            && let Some(pid) = args.get(i + 1).and_then(|p| p.parse::<u32>().ok())
-        {
-            esperar_sair(pid);
-        }
+        esperar("--reiniciar");
         if tem("--do-servico") {
             shell::VEIO_DO_SERVICO.store(true, std::sync::atomic::Ordering::SeqCst);
             ambiente_do_usuario();
@@ -140,34 +136,12 @@ fn limpar_antes_de_desinstalar() {
     }
 }
 
-/// Desinstalacao (entrada em Aplicativos instalados, gravada pelo instalador antigo).
+/// Desinstalacao (entrada em Aplicativos instalados).
 fn desinstalar() -> i32 {
     if !win::sistema::confirmar(i18n::tr("Desinstalar o Taskbar Z"), i18n::tr("Remover o Taskbar Z deste computador? A barra do Windows volta ao normal.")) {
         return 1;
     }
-    // Fecha o shell (restaura a barra do Windows).
-    unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::*;
-        let h = FindWindowW(win::wide(shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null());
-        if !h.is_null() {
-            PostMessageW(h, WM_CLOSE, 0, 0);
-            for _ in 0..50 {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                if FindWindowW(win::wide(shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null()).is_null() {
-                    break;
-                }
-            }
-        }
-    }
-    win::appbar::restaurar_barra_windows();
-    if servico::instalado() {
-        if let Ok(exe) = std::env::current_exe() {
-            win::abrir_admin(&exe.to_string_lossy(), "--remover-servico");
-        }
-    }
-    if win::sistema::autostart() {
-        win::sistema::definir_autostart(false);
-    }
+    limpar_antes_de_desinstalar();
     win::sistema::remover_registro_desinstalacao();
     if let Some(menu) = std::env::var_os("APPDATA") {
         let _ = std::fs::remove_file(std::path::PathBuf::from(menu).join("Microsoft\\Windows\\Start Menu\\Programs\\Taskbar Z.lnk"));
@@ -195,12 +169,12 @@ fn resultado(r: Result<(), String>, ok: &str) -> i32 {
 /// ambiente a partir do token do proprio processo (que ja e o do usuario).
 fn ambiente_do_usuario() {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY};
     use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     unsafe {
         let mut token = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | 0x0002 | 0x0004, &mut token) == 0 {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, &mut token) == 0 {
             return;
         }
         let mut bloco = std::ptr::null_mut();
@@ -228,7 +202,7 @@ fn ambiente_do_usuario() {
     }
 }
 
-/// "Reiniciar o Taskbar Z": a nova instancia espera a antiga liberar o mutex.
+/// Espera o processo sair (ate 5 s): reiniciar so da certo com o mutex do antigo liberado.
 fn esperar_sair(pid: u32) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};

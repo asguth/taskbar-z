@@ -40,7 +40,7 @@ impl App {
     /// Reconstroi o popup aberto (estado mudou: volume, saida, radio...).
     pub fn atualizar_popup_aberto(&mut self) {
         let Some(super::popup::Popup { dono: Dono::Barra(i, k), .. }) = &self.popup else {
-            self.desenhar_popup_publico();
+            self.desenhar_popup();
             return;
         };
         let (i, k) = (*i, k.clone());
@@ -51,10 +51,6 @@ impl App {
         {
             p.itens = itens;
         }
-        self.desenhar_popup_publico();
-    }
-
-    fn desenhar_popup_publico(&mut self) {
         self.desenhar_popup();
     }
 
@@ -73,7 +69,6 @@ impl App {
             Parte::Central => (self.central(), 304.0),
             Parte::Mouse => (self.menu_mouse(), 260.0),
             Parte::Relogio => (self.calendario(), 272.0),
-            Parte::Busca => (Vec::new(), 200.0),
         }
     }
 
@@ -124,7 +119,7 @@ impl App {
                 Item::acao_se("Imprimir…", k(&[CTRL, b'P' as u16]), tem),
                 sep(),
                 Item::acao_se("Fechar Janela", Cmd::Fechar(a), tem),
-                Item::acao_se(crate::i18n::trf("Encerrar {}", &[&self.dados.app_nome]), Cmd::FecharApp(self.alvo_exe.clone()), tem),
+                Item::acao_se(crate::i18n::trf("Encerrar {}", &[&self.dados.app_nome]), Cmd::FecharApp(self.alvo_exe.clone()), !self.alvo_exe.is_empty()),
             ],
             1 => vec![
                 Item::acao_se("Desfazer", k(&[CTRL, b'Z' as u16]), tem),
@@ -310,35 +305,26 @@ impl App {
     }
 
     fn menu_bandeja(&self) -> Vec<Item> {
-        let mut v = Vec::new();
-        if win::bandeja::ativo() {
+        // (nome, comando, chave do icone)
+        let mut ic: Vec<(String, Cmd, String)> = if win::bandeja::ativo() {
             // Os icones reais: mesmo icone e dica da barra do Windows; o clique vai para o app.
-            let mut ic: Vec<(String, Cmd, String)> = win::bandeja::icones()
+            win::bandeja::icones()
                 .into_iter()
                 .map(|i| {
                     let dica = i.dica.lines().next().unwrap_or("").trim().to_string();
                     let nome = if dica.is_empty() { win::exe_do_pid(i.pid).map(|e| win::nome_do_produto(&e)).unwrap_or_default() } else { dica };
                     (nome, Cmd::Bandeja(i.hwnd, i.uid, false), format!("hicon:{}#{}", i.hicon, i.serie))
                 })
-                .collect();
-            ic.sort_by_key(|i| i.0.to_lowercase());
-            if ic.is_empty() {
-                v.push(Item::Info("Nenhum app na área de notificação".into()));
-            }
-            for (nome, cmd, chave) in ic {
-                v.push(Item::com_imagem(nome, cmd, chave));
-            }
-            v.push(sep());
-            v.push(Item::acao("Ícones da Área de Notificação…", Cmd::Abrir("ms-settings:taskbar".into())));
-            return v;
-        }
-        let itens = sistema::itens_bandeja();
-        if itens.is_empty() {
-            v.push(Item::Info("Nenhum app na área de notificação".into()));
-        }
-        for i in itens {
-            v.push(Item::com_imagem(i.nome, Cmd::Abrir(i.abrir.clone()), i.icone));
-        }
+                .collect()
+        } else {
+            sistema::itens_bandeja().into_iter().map(|i| (i.nome, Cmd::Abrir(i.abrir), i.icone)).collect()
+        };
+        ic.sort_by_key(|i| i.0.to_lowercase());
+        let mut v: Vec<Item> = if ic.is_empty() {
+            vec![Item::Info("Nenhum app na área de notificação".into())]
+        } else {
+            ic.into_iter().map(|(nome, cmd, chave)| Item::com_imagem(nome, cmd, chave)).collect()
+        };
         v.push(sep());
         v.push(Item::acao("Ícones da Área de Notificação…", Cmd::Abrir("ms-settings:taskbar".into())));
         v
@@ -460,6 +446,7 @@ impl App {
             ]),
         ]
     }
+
     fn menu_programa(&self) -> Vec<Item> {
         vec![
             Item::acao("Preferências…", Cmd::Preferencias),
@@ -503,11 +490,10 @@ impl App {
                 v.push(Item::acao("Adicionar Separador Depois", Cmd::AdicionarSeparador(pos)));
                 v.push(Item::Sub { txt: "Menu do Programa".into(), icone: None, itens: self.menu_programa() });
                 v.push(sep());
-                if fixado.is_some() {
-                    v.push(Item::acao("Remover da Dock", Cmd::Desafixar(exe.clone())));
-                } else {
-                    v.push(Item::acao("Manter na Dock", Cmd::Fixar(caminho.clone())));
-                }
+                v.push(match fixado {
+                    Some(k) => Item::acao("Remover da Dock", Cmd::RemoverFixado(*k)),
+                    None => Item::acao("Manter na Dock", Cmd::Fixar(caminho.clone())),
+                });
                 if !it.janelas.is_empty() {
                     v.push(Item::acao("Encerrar", Cmd::FecharApp(exe.clone())));
                 }

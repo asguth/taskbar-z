@@ -28,7 +28,6 @@ pub struct ItemDock {
     pub nome: String,
     pub icone: String,
     pub janelas: Vec<isize>,
-    pub ativo: bool,
     pub escala: f32,
     /// 0..1 do "pulo" de quando o app e aberto.
     pub pulo: f32,
@@ -84,11 +83,12 @@ pub struct Dock {
     pub arrasto: Option<Arrasto>,
     /// (u inicial, tamanho) de cada item no ultimo desenho.
     pub geo: Vec<(f32, f32)>,
+    /// Comeco e fim do vidro em v (distancia da borda da tela).
     pub painel: (f32, f32),
     pub espessura: f32,
     pub comprimento: f32,
     pub sujo: bool,
-    /// Mola do padding do painel (posicao extra, velocidade): cresce no hover, como no CSS.
+    /// Mola do padding do painel (posicao extra, velocidade): cresce no hover.
     pub mola: (f32, f32),
     /// Lupa, pulo ou mola ainda andando no ultimo passo (com o mouse parado em cima, a dock
     /// para de pedir quadros).
@@ -181,7 +181,7 @@ impl Dock {
     pub fn ancora(&self, i: usize) -> (i32, i32, bool) {
         let Some(&(u, tam)) = self.geo.get(i) else { return (self.sup.x, self.sup.y, true) };
         let s = self.s();
-        let v = self.painel_v1() + 6.0 * s;
+        let v = self.painel.1 + 6.0 * s;
         let c = u + tam / 2.0;
         match self.lado {
             Lado::Inferior => (self.sup.x + c as i32 - (110.0 * s) as i32, self.sup.y + (self.espessura - v) as i32, true),
@@ -198,10 +198,6 @@ impl Dock {
         Some([self.sup.x as f32 + r.left(), self.sup.y as f32 + r.top(), r.width(), r.height()])
     }
 
-    fn painel_v1(&self) -> f32 {
-        self.painel.1
-    }
-
     /// Avanca a lupa e o pulo. true = precisa redesenhar.
     pub fn passo(&mut self, cfg: &config::Dock, animar: bool, dt: f32) -> bool {
         let s = self.s();
@@ -209,11 +205,11 @@ impl Dock {
         let fator = if cfg.ampliacao && self.arrasto.as_ref().is_none_or(|a| !a.ativo) { cfg.fator_ampliacao } else { 1.0 };
         // Centros sem lupa: a lupa e calculada sobre a geometria base (estavel).
         let gap = cfg.espaco as f32 * s;
-        let total: f32 = self.itens.iter().map(|i| self.tamanho_item(i, base) + gap).sum::<f32>() - gap;
+        let tamanhos: Vec<f32> = self.itens.iter().map(|i| self.tamanho_item(i, base)).collect();
+        let total = tamanhos.iter().map(|t| t + gap).sum::<f32>() - gap;
         let mut u = (self.comprimento - total) / 2.0;
         let mut mudou = false;
         let mouse = self.mouse;
-        let tamanhos: Vec<f32> = self.itens.iter().map(|i| self.tamanho_item(i, base)).collect();
         for (i, it) in self.itens.iter_mut().enumerate() {
             let tam = tamanhos[i];
             let c = u + tam / 2.0;
@@ -234,7 +230,7 @@ impl Dock {
                 mudou = true;
             }
         }
-        // Mola subamortecida (o cubic-bezier(.175,.885,.32,2.2) do CSS): passa do alvo e volta.
+        // Mola subamortecida: passa do alvo e volta.
         let alvo = if mouse.is_some() && animar { 4.0 } else { 0.0 };
         let (x, v) = self.mola;
         let a = 420.0 * (alvo - x) - 22.0 * v;
@@ -281,7 +277,7 @@ impl Dock {
         let margem = cfg.margem as f32 * s;
 
         // Geometria real (com a lupa).
-        let tams: Vec<f32> = self.itens.iter().map(|i| if i.e_sep() { 16.0 * s } else { base * i.escala }).collect();
+        let tams: Vec<f32> = self.itens.iter().map(|i| self.tamanho_item(i, base) * i.escala).collect();
         let total: f32 = tams.iter().sum::<f32>() + gap * (tams.len().saturating_sub(1)) as f32;
         let u0 = (self.comprimento - total) / 2.0;
         let painel_u = (u0 - pad, u0 + total + pad);
@@ -301,7 +297,9 @@ impl Dock {
         gfx::vidro(&mut self.sup.pix, painel, raio, e);
 
         let arrasto = self.arrasto.clone().filter(|a| a.ativo);
-        for (i, it) in self.itens.clone().iter().enumerate() {
+        // Fora do estado enquanto desenha: os icones vao para `self.sup`.
+        let itens = std::mem::take(&mut self.itens);
+        for (i, it) in itens.iter().enumerate() {
             let (iu, tam) = self.geo[i];
             if it.e_sep() {
                 let linha = self.r(iu + tam / 2.0 - 0.5 * s, painel_v.0 + pad + 4.0 * s, 1.0 * s, base - 8.0 * s).unwrap();
@@ -329,11 +327,11 @@ impl Dock {
 
         // Item arrastado, seguindo o mouse.
         if let Some(a) = &arrasto
-            && let Some(it) = self.itens.get(a.idx).cloned()
+            && let Some(it) = itens.get(a.idx)
         {
             let tam = base * 1.1;
-            if let Some(r) = self.r(a.u - tam / 2.0, a.v.clamp(0.0, self.espessura - tam) , tam, tam) {
-                self.icone_item(&it, r, icones, if a.remover { 0.45 } else { 0.95 }, e);
+            if let Some(r) = self.r(a.u - tam / 2.0, a.v.clamp(0.0, (self.espessura - tam).max(0.0)), tam, tam) {
+                self.icone_item(it, r, icones, if a.remover { 0.45 } else { 0.95 }, e);
             }
         }
 
@@ -342,16 +340,16 @@ impl Dock {
             && arrasto.is_none()
             && aberto.is_none()
             && let Some(i) = self.hover
-            && let Some(it) = self.itens.get(i)
+            && let Some(it) = itens.get(i)
             && !it.e_sep()
         {
             let (iu, tam) = self.geo[i];
-            self.rotulo(&it.nome.clone(), iu + tam / 2.0, painel_v.0 + pad + tam + 10.0 * s, e);
+            self.rotulo(&it.nome, iu + tam / 2.0, painel_v.0 + pad + tam + 10.0 * s, e);
         }
 
-        let desfoque = e.forca_desfoque;
-        let forma = (painel.left() as i32, painel.top() as i32, painel.width() as i32, painel.height() as i32, raio as i32);
-        self.sup.definir_desfoque(desfoque, &[forma]);
+        self.itens = itens;
+
+        self.sup.definir_desfoque(e.forca_desfoque, painel, raio);
         self.sup.apresentar();
         self.sujo = false;
     }
@@ -420,7 +418,6 @@ impl Dock {
         u >= u0 && u <= u1 && v >= 0.0 && v <= self.painel.1 + 6.0
     }
 }
-
 
 #[cfg(test)]
 mod testes {

@@ -176,15 +176,18 @@ impl Popup {
             *l = if alvo > *l { (*l + v).min(alvo) } else { (*l - v).max(alvo) };
             mudou = true;
         }
-        let entrando = self.animado && self.aberto.elapsed().as_secs_f32() < ENTRADA + CASCATA * self.itens.len().min(CASCATA_MAX) as f32 + 0.05;
         let sub = self.sub.as_mut().is_some_and(|s| s.passo(dt));
-        mudou || entrando || sub
+        mudou || self.entrando() || sub
+    }
+
+    fn entrando(&self) -> bool {
+        self.animado && self.aberto.elapsed().as_secs_f32() < ENTRADA + CASCATA * self.itens.len().min(CASCATA_MAX) as f32 + 0.05
     }
 
     /// Ainda tem animacao de item rodando (entrada ou destaque)?
     pub fn animando(&self) -> bool {
         let alvo = |i: usize| if self.hover == Some(i) { 1.0 } else { 0.0 };
-        (self.animado && self.aberto.elapsed().as_secs_f32() < ENTRADA + CASCATA * self.itens.len().min(CASCATA_MAX) as f32 + 0.05)
+        self.entrando()
             || self.luz.len() != self.hits.len()
             || self.luz.iter().enumerate().any(|(i, l)| *l != alvo(i))
             || self.sub.as_ref().is_some_and(|s| s.animando())
@@ -198,7 +201,7 @@ impl Popup {
         v
     }
 
-    /// Menus de lista (so itens de texto) usam raio grande, como o `.menu` do CSS.
+    /// Menus de lista (so itens de texto): sem espaco entre os itens e raio 16 (paineis: 24).
     fn e_menu(&self) -> bool {
         self.itens.iter().all(|i| matches!(i, Item::Acao { .. } | Item::Sub { .. } | Item::Sep | Item::Info(_) | Item::Titulo(_)))
     }
@@ -228,7 +231,7 @@ impl Popup {
         self.sup.mover(x, y, tw, th);
         self.sup.limpar();
 
-        // Entrada com mola (o cubic-bezier com overshoot do CSS): cresce de 96% a 100%.
+        // Entrada com mola: cresce de 96% a 100%.
         let t = crate::shell::mola(self.anim);
         let enc = (1.0 - t) * 0.04;
         let (cw, ch) = (w * (1.0 - enc), h * (1.0 - enc));
@@ -257,15 +260,20 @@ impl Popup {
             }
             // Entrando: as areas clicaveis ja ficam no lugar certo; o desenho vai numa camada
             // propria que aparece (opacidade) e desliza 6 px ate o lugar, com a mola.
-            let antes = hits.clone();
+            let antes = hits.len();
             let mut seco = Ctx { pix: None, hits: std::mem::take(&mut hits), hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
             let hh = passar(&mut seco, it, m + PAD * s, yy, w - 2.0 * PAD * s);
             hits = seco.hits;
             let folga = (8.0 * s).ceil();
             if let Some(mut camada) = Pixmap::new(self.sup.pix.width(), (hh + 2.0 * folga).ceil().max(1.0) as u32) {
-                let mut c = Ctx { pix: Some(&mut camada), hits: antes, hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
+                // So `antes` areas na frente, para cada uma achar o seu brilho pela posicao.
+                let novos = hits.split_off(antes);
+                let mut c = Ctx { pix: Some(&mut camada), hits: std::mem::take(&mut hits), hover: self.hover, luz: &self.luz, e, s, imagens, t, rolando: false };
                 passar(&mut c, it, m + PAD * s, folga, w - 2.0 * PAD * s);
                 rolando |= c.rolando;
+                hits = c.hits;
+                hits.truncate(antes);
+                hits.extend(novos);
                 let suave = crate::shell::suavizar(ent);
                 let desliza = (1.0 - crate::shell::mola(ent)) * 6.0 * s * if acima { 1.0 } else { -1.0 };
                 let paint = tiny_skia::PixmapPaint { opacity: suave, ..Default::default() };
@@ -275,8 +283,7 @@ impl Popup {
         }
         self.hits = hits;
         self.rolando = rolando;
-        let r = raio as i32;
-        self.sup.definir_desfoque(e.forca_desfoque, &[(corpo.left() as i32, corpo.top() as i32, corpo.width() as i32, corpo.height() as i32, r)]);
+        self.sup.definir_desfoque(e.forca_desfoque, corpo, raio);
         self.sup.apresentar();
     }
 
@@ -389,7 +396,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                     gfx::texto_rolando(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, t, max, d);
                     ctx.rolando = true;
                 } else {
-                    gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, &gfx::cortar(Fonte::Normal, fs, t, max));
+                    gfx::texto(p, Fonte::Normal, fs, tx, y + h / 2.0, cor, t);
                 }
             }
             h
@@ -474,7 +481,7 @@ fn passar_com(ctx: &mut Ctx, it: &Item, x: f32, y: f32, w: f32, alt_min: f32) ->
                 match sub {
                     Some(sb) => {
                         gfx::texto(p, Fonte::Seminegrito, 12.0 * s, tx, cy - 6.0 * s, e.texto(), &gfx::cortar(Fonte::Seminegrito, 12.0 * s, crate::i18n::tr(txt), mw));
-                        gfx::texto(p, Fonte::Normal, 10.5 * s, tx, cy + 7.0 * s, e.texto2(), &gfx::cortar(Fonte::Normal, 11.0 * s, crate::i18n::tr(sb), mw));
+                        gfx::texto(p, Fonte::Normal, 10.5 * s, tx, cy + 7.0 * s, e.texto2(), &gfx::cortar(Fonte::Normal, 10.5 * s, crate::i18n::tr(sb), mw));
                     }
                     None => {
                         gfx::texto(p, Fonte::Normal, fs, tx, cy, e.texto(), &gfx::cortar(Fonte::Normal, fs, crate::i18n::tr(txt), mw));

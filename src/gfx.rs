@@ -1,6 +1,5 @@
-//! Desenho em software (tiny-skia + fontdue): texto, glifos do Segoe Fluent Icons e o
-//! material "Liquid Glass" — vidro bem transparente, lente clara no topo, aro especular
-//! duplo (canto superior esquerdo e inferior direito) e sombra macia.
+//! Desenho em software (tiny-skia + fontdue): texto, formas e o material Liquid Glass
+//! (corpo translucido com borda de lente, sombra e o destaque dos itens).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -8,8 +7,7 @@ use std::sync::OnceLock;
 
 use fontdue::{Font, FontSettings, Metrics};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LinearGradient, Paint, Path, Pixmap, PixmapPaint, Point, Rect, SpreadMode, Stroke,
-    Transform,
+    Color, FillRule, GradientStop, LinearGradient, Paint, Pixmap, PixmapPaint, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
 use crate::logo::arredondado;
@@ -188,7 +186,7 @@ pub fn texto_rolando(pix: &mut Pixmap, f: Fonte, px: f32, x: f32, cy: f32, cor: 
             }
         }
     }
-    pix.draw_pixmap(x.round() as i32, (cy - h as f32 / 2.0).round() as i32, tmp.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    pix.draw_pixmap(x.round() as i32, (cy - h as f32 / 2.0).round() as i32, tmp.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
 }
 
 /// Deslocamento do letreiro: parado 1 s, rola ate o fim, parado 1,2 s, volta, e repete.
@@ -302,10 +300,6 @@ pub fn imagem(pix: &mut Pixmap, img: &Pixmap, r: Rect, opacidade: f32) {
     pix.draw_pixmap(0, 0, img.as_ref(), &paint, Transform::from_row(sx, 0.0, 0.0, sy, r.left(), r.top()), None);
 }
 
-pub fn gradiente(p0: Point, p1: Point, stops: Vec<GradientStop>) -> Option<tiny_skia::Shader<'static>> {
-    LinearGradient::new(p0, p1, stops, SpreadMode::Pad, Transform::identity())
-}
-
 // ---------------------------------------------------------------- Liquid Glass
 
 #[derive(Clone, Debug)]
@@ -317,7 +311,6 @@ pub struct Estilo {
     pub tinta: [u8; 3],
     pub forca_tinta: f32,
     pub destaque: [u8; 3],
-    pub desfoque: bool,
     /// 0..1 (ver config::Aparencia::forca_desfoque).
     pub forca_desfoque: f32,
 }
@@ -338,223 +331,227 @@ impl Estilo {
     }
 }
 
-// ---- sombra desfocada de verdade, em cache por tamanho
+// ---- fatias: sombra e vidro gerados uma vez por raio e esticados so no meio
+
+/// Raio, profundidade da lente, cor do corpo (RGBA), brilho da borda e tema.
+type ChaveVidro = (i32, i32, [u8; 4], u8, bool);
 
 thread_local! {
-    static FATIAS: RefCell<HashMap<(u32, bool), std::rc::Rc<Vec<Option<std::rc::Rc<Pixmap>>>>>> = RefCell::new(HashMap::new());
+    static SOMBRAS: RefCell<HashMap<(i32, bool), Pixmap>> = RefCell::new(HashMap::new());
+    static VIDROS: RefCell<HashMap<ChaveVidro, Pixmap>> = RefCell::new(HashMap::new());
 }
 
 const MARGEM_SOMBRA: i32 = 28;
 
+/// Retangulo no pixel inteiro (x, y, w, h): vidro, sombra e desfoque usam a mesma conta e
+/// por isso coincidem ate com a lupa andando.
+pub fn no_pixel(r: Rect) -> (i32, i32, i32, i32) {
+    let (x, y) = (r.left().round() as i32, r.top().round() as i32);
+    (x, y, r.right().round() as i32 - x, r.bottom().round() as i32 - y)
+}
+
+/// Cola `img` (cantos de `canto` px e um meio de 2 px) em w x h, repetindo o meio.
+fn colar_fatias(pix: &mut Pixmap, img: &Pixmap, canto: i32, (x0, y0, w, h): (i32, i32, i32, i32), forca: f32) {
+    if w < 2 * canto || h < 2 * canto {
+        return;
+    }
+    let lado = img.width() as i32;
+    let fonte = |i: i32, n: i32| if i < canto { i } else if i >= n - canto { lado - (n - i) } else { canto };
+    let (pw, ph) = (pix.width() as i32, pix.height() as i32);
+    let (xi, xf) = (0.max(-x0), w.min(pw - x0));
+    if xi >= xf {
+        return;
+    }
+    let k = (forca.clamp(0.0, 1.0) * 256.0) as u32;
+    let origem = img.pixels();
+    let destino = pix.data_mut();
+    let compor = |d: &mut [u8], s: tiny_skia::PremultipliedColorU8| {
+        if s.alpha() == 0 {
+            return;
+        }
+        let s = [s.red(), s.green(), s.blue(), s.alpha()].map(|c| (c as u32 * k) >> 8);
+        let inv = 255 - s[3];
+        for px in d.chunks_exact_mut(4) {
+            for c in 0..4 {
+                // x / 255 exato para x ate 65025.
+                px[c] = (s[c] + ((px[c] as u32 * inv * 257 + 257) >> 16)) as u8;
+            }
+        }
+    };
+    for y in 0.max(-y0)..h.min(ph - y0) {
+        let ly = fonte(y, h) * lado;
+        let ld = (y0 + y) * pw + x0;
+        let trecho = |a: i32, b: i32| ((ld + a) * 4) as usize..((ld + b) * 4) as usize;
+        let cor = |x: i32| origem[(ly + fonte(x, w)) as usize];
+        // Cantos pixel a pixel; o meio da linha e uma cor so.
+        let (m0, m1) = (canto.clamp(xi, xf), (w - canto).clamp(xi, xf));
+        for x in (xi..m0).chain(m1..xf) {
+            compor(&mut destino[trecho(x, x + 1)], cor(x));
+        }
+        if m0 < m1 {
+            compor(&mut destino[trecho(m0, m1)], cor(m0));
+        }
+    }
+}
+
 /// Box blur de 3 passadas (aproxima gaussiana) sobre um canal de alfa.
 fn desfocar(buf: &mut [f32], w: usize, h: usize, raio: usize) {
-    if raio == 0 {
-        return;
-    }
     let mut tmp = vec![0.0f32; buf.len()];
     for _ in 0..3 {
-        // horizontal
         for y in 0..h {
             let linha = &buf[y * w..(y + 1) * w];
-            let mut soma = 0.0;
-            for x in 0..=raio.min(w - 1) {
-                soma += linha[x];
-            }
-            soma += linha[0] * raio as f32;
+            let mut soma = linha[0] * raio as f32 + linha[..=raio.min(w - 1)].iter().sum::<f32>();
             for x in 0..w {
                 tmp[y * w + x] = soma / (2 * raio + 1) as f32;
-                let entra = linha[(x + raio + 1).min(w - 1)];
-                let sai = linha[x.saturating_sub(raio)];
-                soma += entra - sai;
+                soma += linha[(x + raio + 1).min(w - 1)] - linha[x.saturating_sub(raio)];
             }
         }
-        // vertical
         for x in 0..w {
-            let mut soma = 0.0;
-            for y in 0..=raio.min(h - 1) {
-                soma += tmp[y * w + x];
-            }
-            soma += tmp[x] * raio as f32;
+            let mut soma = tmp[x] * raio as f32 + (0..=raio.min(h - 1)).map(|y| tmp[y * w + x]).sum::<f32>();
             for y in 0..h {
                 buf[y * w + x] = soma / (2 * raio + 1) as f32;
-                let entra = tmp[(y + raio + 1).min(h - 1) * w + x];
-                let sai = tmp[y.saturating_sub(raio) * w + x];
-                soma += entra - sai;
+                soma += tmp[(y + raio + 1).min(h - 1) * w + x] - tmp[y.saturating_sub(raio) * w + x];
             }
         }
     }
 }
 
-/// `box-shadow: 0 6px 6px rgba(0,0,0,.2), 0 0 20px rgba(0,0,0,.1)` (mais forte no escuro).
-fn gerar_sombra(w: u32, h: u32, raio: u32, escuro: bool) -> Option<Pixmap> {
-    let m = MARGEM_SOMBRA as u32;
-    let (tw, th) = (w + 2 * m, h + 2 * m);
-    let mut forma = Pixmap::new(tw, th)?;
-    encher(&mut forma, Rect::from_xywh(m as f32, m as f32, w as f32, h as f32)?, raio as f32, Color::BLACK);
+/// Duas sombras somadas: uma curta 6 px para baixo e uma larga em volta (mais fortes no escuro).
+fn gerar_sombra(raio: i32, escuro: bool) -> Option<Pixmap> {
+    let lado = (2 * (raio + MARGEM_SOMBRA) + 2) as usize;
+    let mut forma = Pixmap::new(lado as u32, lado as u32)?;
+    let (m, vidro) = (MARGEM_SOMBRA as f32, (2 * raio + 2) as f32);
+    encher(&mut forma, Rect::from_xywh(m, m, vidro, vidro)?, raio as f32, Color::BLACK);
     let base: Vec<f32> = forma.pixels().iter().map(|p| p.alpha() as f32 / 255.0).collect();
-    let (tw, th) = (tw as usize, th as usize);
-    // Sombra 1: deslocada 6 px para baixo, desfoque 6.
-    let mut a = vec![0.0f32; base.len()];
-    for y in 6..th {
-        a[y * tw..(y + 1) * tw].copy_from_slice(&base[(y - 6) * tw..(y - 5) * tw]);
-    }
-    desfocar(&mut a, tw, th, 2);
-    // Sombra 2: centrada, desfoque 20.
-    let mut b = base.clone();
-    desfocar(&mut b, tw, th, 6);
+    let mut curta = vec![0.0f32; base.len()];
+    curta[6 * lado..].copy_from_slice(&base[..base.len() - 6 * lado]);
+    desfocar(&mut curta, lado, lado, 2);
+    let mut larga = base.clone();
+    desfocar(&mut larga, lado, lado, 6);
     let k = if escuro { 1.6 } else { 1.0 };
-    let mut px = vec![0u8; tw * th * 4];
-    for i in 0..base.len() {
-        // Dentro do vidro nao ha sombra (o vidro e transparente e ela escureceria o fundo).
-        let fora = 1.0 - base[i];
-        let al = ((a[i] * 0.2 + b[i] * 0.1) * k * fora).min(1.0);
-        px[i * 4 + 3] = (al * 255.0) as u8;
+    let mut px = vec![0u8; base.len() * 4];
+    for (i, dentro) in base.iter().enumerate() {
+        // Dentro do vidro nao ha sombra: ele e transparente e ela escureceria o fundo.
+        px[i * 4 + 3] = ((curta[i] * 0.2 + larga[i] * 0.1) * k * (1.0 - dentro) * 255.0) as u8;
     }
-    Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(tw as u32, th as u32)?)
+    Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(lado as u32, lado as u32)?)
 }
 
-/// Sombra do vidro em (r). `forca` 0..1 multiplica a opacidade (animacoes de entrada).
-///
-/// Nove fatias: a sombra e gerada uma vez para um quadrado minimo (2 x raio) e recortada em
-/// 8 pedacos (o miolo nao tem sombra). Desenhar e colar cantos e esticar os lados: a dock pode
-/// mudar de largura todo quadro (lupa) sem refazer o desfoque.
+/// Sombra do vidro em `r`. `forca` 0..1 multiplica a opacidade (animacoes de entrada).
 pub fn sombra(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, forca: f32) {
-    if forca <= 0.01 {
-        return;
-    }
-    let raio_i = raio.round().max(1.0) as u32;
-    let m = MARGEM_SOMBRA as u32;
-    let c = m + raio_i + 1; // tamanho da fatia de canto
-    let chave = (raio_i, e.escuro);
-    let fatias = FATIAS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some(f) = cache.get(&chave) {
-            return Some(f.clone());
+    let (x, y, w, h) = no_pixel(r);
+    let raio = (raio.round() as i32).min(w / 2).min(h / 2);
+    let m = MARGEM_SOMBRA;
+    SOMBRAS.with_borrow_mut(|cache| {
+        if cache.len() > 64 {
+            cache.clear();
         }
-        let lado = 2 * raio_i + 4; // 2 px de meio esticavel (com +2 o meio tinha largura zero)
-        let img = gerar_sombra(lado, lado, raio_i, e.escuro)?;
-        let tot = img.width();
-        let meio = tot - 2 * c;
-        let cortes = [(0, c), (c, meio), (tot - c, c)];
-        let mut v = Vec::new();
-        for (iy, &(sy, sh)) in cortes.iter().enumerate() {
-            for (ix, &(sx, sw)) in cortes.iter().enumerate() {
-                if ix == 1 && iy == 1 {
-                    v.push(None);
-                    continue;
-                }
-                v.push(tiny_skia::IntRect::from_xywh(sx as i32, sy as i32, sw, sh).and_then(|ir| img.clone_rect(ir)).map(std::rc::Rc::new));
-            }
+        if let std::collections::hash_map::Entry::Vacant(v) = cache.entry((raio, e.escuro))
+            && let Some(img) = gerar_sombra(raio, e.escuro)
+        {
+            v.insert(img);
         }
-        let f = std::rc::Rc::new(v);
-        cache.insert(chave, f.clone());
-        Some(f)
+        if let Some(img) = cache.get(&(raio, e.escuro)) {
+            colar_fatias(pix, img, raio + m, (x - m, y - m, w + 2 * m, h + 2 * m), forca);
+        }
     });
-    let Some(fatias) = fatias else { return };
-    let (cf, mf) = (c as f32, m as f32);
-    let (x0, y0) = ((r.left() - mf).round(), (r.top() - mf).round());
-    let (x1, y1) = ((r.right() + mf).round(), (r.bottom() + mf).round());
-    let (lw, lh) = (x1 - x0 - 2.0 * cf, y1 - y0 - 2.0 * cf);
-    if lw < 0.0 || lh < 0.0 {
-        return;
-    }
-    let xs = [(x0, cf), (x0 + cf, lw), (x1 - cf, cf)];
-    let ys = [(y0, cf), (y0 + cf, lh), (y1 - cf, cf)];
-    let paint = PixmapPaint { opacity: forca, quality: tiny_skia::FilterQuality::Nearest, ..PixmapPaint::default() };
-    for (iy, &(dy, dh)) in ys.iter().enumerate() {
-        for (ix, &(dx, dw)) in xs.iter().enumerate() {
-            let Some(Some(f)) = fatias.get(iy * 3 + ix) else { continue };
-            if dw <= 0.0 || dh <= 0.0 {
-                continue;
+}
+
+/// A lente do Liquid Glass, pixel a pixel pela distancia ate a borda. O perfil e o de um domo:
+/// na beirada o vidro e inclinado (corpo mais ralo, luz concentrada) e no meio e plano.
+///
+/// - borda: fio de luz virado para cima (luz a 0 grau) que volta mais fraco embaixo, com os
+///   canais R e B levemente separados (dispersao);
+/// - logo para dentro, um anel escuro e um brilho largo que some ate a parte plana.
+///
+/// O desktop atras nao e refratado: o Windows so entrega ao app o fundo ja desfocado.
+fn gerar_vidro((raio, prof, corpo, borda, escuro): ChaveVidro) -> Option<Pixmap> {
+    let lado = 2 * prof + 2;
+    let meio = lado as f32 / 2.0;
+    let (r, p) = (raio as f32, prof as f32);
+    let [cr, cg, cb, ca] = corpo.map(|c| c as f32 / 255.0);
+    let borda = borda as f32 / 255.0;
+    let (fio, halo, anel) = if escuro { (0.40, 0.10, 0.16) } else { (0.90, 0.35, 0.05) };
+    let sino = |x: f32, largura: f32| (-(x / largura).powi(2)).exp();
+    let mut px = Vec::with_capacity((lado * lado * 4) as usize);
+    for y in 0..lado {
+        for x in 0..lado {
+            let (dx, dy) = (x as f32 + 0.5 - meio, y as f32 + 0.5 - meio);
+            let (qx, qy) = (dx.abs() - meio + r, dy.abs() - meio + r);
+            // Distancia para dentro da borda e quanto a borda aponta para cima (1) ou para baixo (-1).
+            let (d, cima) = if qx > 0.0 && qy > 0.0 {
+                let c = qx.hypot(qy);
+                (r - c, -dy.signum() * qy / c)
+            } else {
+                (r - qx.max(qy), if qy > qx { -dy.signum() } else { 0.0 })
+            };
+            let t = (d / p).clamp(0.0, 1.0);
+            let plano = t * t * (3.0 - 2.0 * t);
+            let luz = 0.30 + 0.70 * cima.max(0.0).powf(1.5) + 0.30 * (-cima).max(0.0).powf(1.5);
+            let escurece = anel * borda * sino(d - 3.0, 1.6);
+            let a = ca * (0.80 + 0.20 * plano);
+            let brilho = |desvio: f32| (borda * luz * (fio * sino(d - 0.7 + desvio, 0.75) + halo * (1.0 - t).powi(3))).min(1.0);
+            let hs = [brilho(-0.15), brilho(0.0), brilho(0.15)];
+            let hm = hs[0].max(hs[1]).max(hs[2]);
+            let cobre = (d + 0.5).clamp(0.0, 1.0) * 255.0;
+            for (c, h) in [cr, cg, cb].into_iter().zip(hs) {
+                px.push(((c * a * (1.0 - escurece) * (1.0 - h) + h) * cobre) as u8);
             }
-            let t = Transform::from_row(dw / f.width() as f32, 0.0, 0.0, dh / f.height() as f32, dx, dy);
-            pix.draw_pixmap(0, 0, (**f).as_ref(), &paint, t, None);
+            let a = a + escurece * (1.0 - a);
+            px.push(((a + hm * (1.0 - a)) * cobre).ceil() as u8);
         }
     }
-}
-/// Pinta `forma` menos `forma` deslocada (dx, dy): o crescente de luz do `box-shadow: inset`.
-fn crescente(pix: &mut Pixmap, forma: &Path, mascara: &tiny_skia::Mask, dx: f32, dy: f32, cor: Color) {
-    let mut pb = tiny_skia::PathBuilder::new();
-    pb.push_path(forma);
-    if let Some(desl) = forma.clone().transform(Transform::from_translate(dx, dy)) {
-        pb.push_path(&desl);
-    }
-    if let Some(p) = pb.finish() {
-        let mut paint = Paint { anti_alias: true, ..Paint::default() };
-        paint.set_color(cor);
-        pix.fill_path(&p, &paint, FillRule::EvenOdd, Transform::identity(), Some(mascara));
-    }
+    Pixmap::from_vec(px, tiny_skia::IntSize::from_wh(lado as u32, lado as u32)?)
 }
 
-/// Vidro fume no estilo do Glass Dock: desfoque (DWM, por tras) + corpo escuro translucido,
-/// uma luz suave descendo do topo e um aro fino de 1 px, mais claro em cima e quase sumindo
-/// embaixo. A sombra externa fica em [`sombra`].
+fn lente(pix: &mut Pixmap, r: Rect, raio: f32, corpo: Color, borda: f32, escuro: bool, forca: f32) {
+    let area = no_pixel(r);
+    let max = area.2.min(area.3) / 2;
+    if max < 1 || forca <= 0.01 {
+        return;
+    }
+    let raio = (raio.round() as i32).min(max);
+    let c = corpo.to_color_u8();
+    let chave = (raio, raio.max(8).min(max), [c.red(), c.green(), c.blue(), c.alpha()], (borda.clamp(0.0, 1.0) * 255.0) as u8, escuro);
+    VIDROS.with_borrow_mut(|cache| {
+        // Arrastar os sliders de Aparencia gera uma chave por passo.
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        if let std::collections::hash_map::Entry::Vacant(v) = cache.entry(chave)
+            && let Some(img) = gerar_vidro(chave)
+        {
+            v.insert(img);
+        }
+        if let Some(img) = cache.get(&chave) {
+            colar_fatias(pix, img, chave.1, area, forca);
+        }
+    });
+}
+
+/// Cor do corpo do vidro: transparencia 0,72 (padrao) da ~63% de opacidade, que ainda deixa o
+/// texto legivel sobre papel de parede branco. Com menos desfoque o corpo fica mais cheio.
+fn corpo(e: &Estilo) -> Color {
+    let base = if e.escuro { [16.0, 16.0, 20.0] } else { [246.0, 246.0, 249.0] };
+    let cor = |i: usize| (base[i] * (1.0 - e.forca_tinta) + e.tinta[i] as f32 * e.forca_tinta) as u8;
+    let a = 0.38 + (1.0 - e.transparencia) * 0.9 + 0.18 * (1.0 - e.forca_desfoque);
+    rgba(cor(0), cor(1), cor(2), a.min(0.96))
+}
+
+/// Painel de Liquid Glass (dock, barra flutuante, menus, miniaturas). O desfoque vem do DWM,
+/// por tras; a sombra externa fica em [`sombra`].
 pub fn vidro(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo) {
-    vidro_com(pix, r, raio, e, true);
+    lente(pix, r, raio, corpo(e), e.borda, e.escuro, 1.0);
 }
 
-/// Vidro sem o brilho de borda (barra de menus em largura total: sem bordas).
+/// So o corpo, sem borda nem luz: a barra de menus em largura total.
 pub fn vidro_liso(pix: &mut Pixmap, r: Rect, e: &Estilo) {
-    vidro_com(pix, r, 0.0, e, false);
+    encher(pix, r, 0.0, corpo(e));
 }
 
-fn vidro_com(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, brilho: bool) {
-    let Some(forma) = arredondado(r, raio) else { return };
-    // Corpo fume: transparencia 0.72 (padrao) = ~70% de opacidade, como no Glass Dock.
-    let opaco = 1.0 - e.transparencia;
-    let extra = 0.18 * (1.0 - e.forca_desfoque);
-    let k = e.forca_tinta;
-    let (br, bg, bb) = if e.escuro { (16.0, 16.0, 20.0) } else { (246.0, 246.0, 249.0) };
-    let mix = |a: f32, t: u8| (a * (1.0 - k) + t as f32 * k) as u8;
-    let a = (0.45 + opaco * 0.9 + extra).min(0.96);
-    let mut corpo = Paint { anti_alias: true, ..Paint::default() };
-    corpo.set_color(rgba(mix(br, e.tinta[0]), mix(bg, e.tinta[1]), mix(bb, e.tinta[2]), a));
-    pix.fill_path(&forma, &corpo, FillRule::Winding, Transform::identity(), None);
-    // Luz do topo: degrade branco que some antes da metade.
-    let luz = if e.escuro { 0.07 } else { 0.30 };
-    if let Some(g) = LinearGradient::new(
-        Point::from_xy(0.0, r.top()),
-        Point::from_xy(0.0, r.top() + r.height() * 0.55),
-        vec![GradientStop::new(0.0, branco(luz)), GradientStop::new(1.0, branco(0.0))],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) {
-        let p = Paint { anti_alias: true, shader: g, ..Paint::default() };
-        pix.fill_path(&forma, &p, FillRule::Winding, Transform::identity(), None);
-    }
-    if !brilho || e.borda <= 0.01 {
-        return;
-    }
-    // Aro de 1 px por dentro da forma, degrade vertical: claro em cima, discreto embaixo.
-    let f = e.borda;
-    let (cima, baixo) = if e.escuro { (branco(0.30 * f), branco(0.07 * f)) } else { (branco(0.85 * f), preto(0.10 * f)) };
-    let Some(aro) = arredondado(Rect::from_ltrb(r.left() + 0.5, r.top() + 0.5, r.right() - 0.5, r.bottom() - 0.5).unwrap_or(r), (raio - 0.5).max(0.0)) else { return };
-    if let Some(g) = LinearGradient::new(
-        Point::from_xy(0.0, r.top()),
-        Point::from_xy(0.0, r.bottom()),
-        vec![GradientStop::new(0.0, cima), GradientStop::new(1.0, baixo)],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) {
-        let p = Paint { anti_alias: true, shader: g, ..Paint::default() };
-        pix.stroke_path(&aro, &p, &Stroke { width: 1.0, ..Stroke::default() }, Transform::identity(), None);
-    }
-}
-
-/// Hover/selecao: `background: rgba(255,255,255,.5)` + `box-shadow: inset -2px -2px 2px rgba(0,0,0,.1)`.
+/// Destaque de item (hover e selecao): uma gota do mesmo vidro, clara.
 pub fn gota(pix: &mut Pixmap, r: Rect, raio: f32, e: &Estilo, forca: f32) {
-    if forca <= 0.01 {
-        return;
-    }
-    let Some(forma) = arredondado(r, raio) else { return };
-    let mut p = Paint { anti_alias: true, ..Paint::default() };
-    p.set_color(if e.escuro { branco(0.20 * forca) } else { branco(0.5 * forca) });
-    pix.fill_path(&forma, &p, FillRule::Winding, Transform::identity(), None);
-    if let Some(mut m) = tiny_skia::Mask::new(pix.width(), pix.height()) {
-        m.fill_path(&forma, FillRule::Winding, true, Transform::identity());
-        crescente(pix, &forma, &m, -2.0, -2.0, preto(0.10 * forca));
-        crescente(pix, &forma, &m, 1.0, 1.0, branco(0.25 * forca));
-    }
+    lente(pix, r, raio, branco(if e.escuro { 0.14 } else { 0.5 }), 0.5, e.escuro, forca);
 }
 
 /// Reduz um icone com media de area (nitido, sem serrilhado) para `lado` x `lado`.
@@ -627,10 +624,9 @@ pub fn reduzir(src: &Pixmap, lado: u32) -> Option<Pixmap> {
 /// Converte RGBA pre-multiplicado (tiny-skia) para BGRA pre-multiplicado (GDI).
 pub fn para_bgra(origem: &[u8], destino: &mut [u8]) {
     for (s, d) in origem.chunks_exact(4).zip(destino.chunks_exact_mut(4)) {
-        d[0] = s[2];
-        d[1] = s[1];
-        d[2] = s[0];
-        d[3] = s[3];
+        let v = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+        let bgra = (v & 0xFF00_FF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF);
+        d.copy_from_slice(&bgra.to_le_bytes());
     }
 }
 
@@ -651,7 +647,7 @@ pub fn logo_windows(pix: &mut Pixmap, r: Rect, opacidade: f32) {
         }
     }
     let Some(caminho) = pb.finish() else { return };
-    if let Some(sh) = gradiente(
+    if let Some(sh) = LinearGradient::new(
         Point::from_xy(x0, y0),
         Point::from_xy(x0 + lado, y0 + lado),
         vec![
@@ -659,8 +655,48 @@ pub fn logo_windows(pix: &mut Pixmap, r: Rect, opacidade: f32) {
             GradientStop::new(0.5, rgba(0x1E, 0x9B, 0xF0, opacidade)),
             GradientStop::new(1.0, rgba(0x00, 0x5F, 0xC4, opacidade)),
         ],
+        SpreadMode::Pad,
+        Transform::identity(),
     ) {
         let paint = Paint { anti_alias: true, shader: sh, ..Paint::default() };
         pix.fill_path(&caminho, &paint, FillRule::Winding, Transform::identity(), None);
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn estilo(escuro: bool) -> Estilo {
+        Estilo { escuro, transparencia: 0.72, borda: 0.85, tinta: [255; 3], forca_tinta: 0.0, destaque: [0; 3], forca_desfoque: 1.0 }
+    }
+
+    #[test]
+    fn vidro_pre_multiplicado_e_com_borda_de_lente() {
+        for escuro in [true, false] {
+            // 33 px de altura com raio de capsula: o caso em que as fatias quase nao cabem.
+            for (w, h, raio) in [(200.0, 72.0, 24.0), (120.0, 33.0, 16.5), (40.0, 40.0, 0.0)] {
+                let mut p = Pixmap::new(260, 140).unwrap();
+                let r = Rect::from_xywh(30.0, 30.0, w, h).unwrap();
+                sombra(&mut p, r, raio, &estilo(escuro), 1.0);
+                vidro(&mut p, r, raio, &estilo(escuro));
+                assert!(p.data().chunks_exact(4).all(|c| c[..3].iter().all(|v| *v <= c[3])), "{w}x{h} {escuro}");
+                let px = |x: f32, y: f32| p.pixel(x as u32, y as u32).unwrap();
+                let (cx, cy) = (30.0 + w / 2.0, 30.0 + h / 2.0);
+                assert!(px(cx, 30.0 + h + 4.0).alpha() > 0, "sem sombra embaixo: {w}x{h}");
+                assert!((155..170).contains(&px(cx, cy).alpha()), "corpo {w}x{h}: {}", px(cx, cy).alpha());
+                if escuro {
+                    let (topo, base) = (px(cx, 30.0).red(), px(cx, 30.0 + h - 1.0).red());
+                    assert!(topo > base && base > px(cx, cy).red(), "luz de cima {topo} {base}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bgra_troca_so_r_e_b() {
+        let mut d = [0u8; 8];
+        para_bgra(&[1, 2, 3, 4, 250, 251, 252, 253], &mut d);
+        assert_eq!(d, [3, 2, 1, 4, 252, 251, 250, 253]);
     }
 }

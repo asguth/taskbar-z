@@ -2,6 +2,7 @@
 //! a midia tocando agora (GSMTC) e o brilho DDC/CI de monitores externos (~50 ms por chamada).
 //! A barra le um retrato pronto e manda pedidos; nada disso trava a interface.
 
+use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -58,6 +59,11 @@ pub fn retrato() -> Retrato {
     RETRATO.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
+/// So o estado do Bluetooth (a barra olha a cada 500 ms: sem copiar as listas do retrato).
+pub fn bluetooth() -> Option<bool> {
+    RETRATO.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.bluetooth
+}
+
 fn alterar(f: impl FnOnce(&mut Retrato)) {
     let mut g = RETRATO.lock().unwrap_or_else(|e| e.into_inner());
     f(g.get_or_insert_with(Retrato::default));
@@ -85,8 +91,9 @@ fn laco(rx: Receiver<Pedido>, acordar: impl Fn() + Send + Clone + 'static) {
     let _ = Radio::RequestAccessAsync().and_then(|a| a.get());
     atualizar();
     acordar();
+    let mut fila = VecDeque::new();
     loop {
-        let pedido = match rx.recv_timeout(Duration::from_secs(3)) {
+        let pedido = match fila.pop_front().map_or_else(|| rx.recv_timeout(Duration::from_secs(3)), Ok) {
             Ok(p) => p,
             Err(RecvTimeoutError::Timeout) => Pedido::Atualizar,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -106,28 +113,25 @@ fn laco(rx: Receiver<Pedido>, acordar: impl Fn() + Send + Clone + 'static) {
                 let v = mons.into_iter().map(|m| (m, ler_brilho(m))).collect();
                 alterar(|r| r.brilho = v);
             }
-            Pedido::DefinirBrilho(mut m, mut v) => {
+            Pedido::DefinirBrilho(m, v) => {
                 // Arrastar o slider gera dezenas de pedidos: aplica so o ultimo de cada monitor.
-                let mut outros = Vec::new();
+                let mut valores = vec![(m, v)];
                 while let Ok(p) = rx.try_recv() {
                     match p {
-                        Pedido::DefinirBrilho(m2, v2) if m2 == m => v = v2,
-                        Pedido::DefinirBrilho(m2, v2) => {
-                            definir_brilho(m, v);
-                            m = m2;
-                            v = v2;
+                        Pedido::DefinirBrilho(m, v) => {
+                            valores.retain(|x| x.0 != m);
+                            valores.push((m, v));
                         }
-                        p => outros.push(p),
+                        p => fila.push_back(p),
                     }
                 }
-                definir_brilho(m, v);
-                alterar(|r| {
-                    if let Some(b) = r.brilho.iter_mut().find(|b| b.0 == m) {
-                        b.1 = Some(v);
-                    }
-                });
-                for p in outros {
-                    let _ = p; // pedidos de leitura atrasados: o proximo Atualizar cobre
+                for (m, v) in valores {
+                    definir_brilho(m, v);
+                    alterar(|r| {
+                        if let Some(b) = r.brilho.iter_mut().find(|b| b.0 == m) {
+                            b.1 = Some(v);
+                        }
+                    });
                 }
             }
             Pedido::BuscarRedes => buscar(acordar.clone(), |r| &mut r.buscando_redes, super::sem_fio::redes, |r, v| r.redes = v),

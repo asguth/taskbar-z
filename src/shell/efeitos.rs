@@ -10,8 +10,8 @@
 //! o Windows faz, instantaneos.
 //!
 //! A imagem: uma linha de fundo tira um retrato (PrintWindow) da janela em foco pouco depois
-//! de ela ganhar o foco, a cada 2 s e logo depois de voltar pela dock, porque quando o aviso de
-//! "minimizou" chega ela ja sumiu. Sem retrato, nao anima (melhor que uma imagem vazia). O
+//! de ela ganhar o foco, quando o mouse chega onde se minimiza e logo depois de voltar pela dock,
+//! porque quando o aviso de "minimizou" chega ela ja sumiu. Sem retrato, nao anima (melhor que uma imagem vazia). O
 //! desenho e na GPU (ver gpu.rs): resolucao real, ~0,2 ms por quadro em qualquer tamanho.
 //!
 //! Ligado, a animacao do proprio Windows (SPI_SETANIMATION) fica desligada so nesta sessao,
@@ -139,7 +139,7 @@ fn arredondar(px: &mut [u32], w: usize, h: usize, raio: f32) {
 
 /// Multiplica os 4 canais (pre-multiplicados) por a/256.
 fn escalar_cor(c: u32, a: u32) -> u32 {
-    let rb = ((c & 0x00FF_00FF) * a >> 8) & 0x00FF_00FF;
+    let rb = (((c & 0x00FF_00FF) * a) >> 8) & 0x00FF_00FF;
     let ag = (((c >> 8) & 0x00FF_00FF) * a) & 0xFF00_FF00;
     rb | ag
 }
@@ -274,8 +274,8 @@ enum Tipo {
 }
 
 /// Janelas que deixamos transparentes para animar a abertura (devolvidas no fim, ao sair e
-/// num crash: ver `devolver_todas`). (janela, se fomos nos que pusemos WS_EX_LAYERED).
-static ESCONDIDAS: std::sync::Mutex<Vec<(isize, bool, Instant)>> = std::sync::Mutex::new(Vec::new());
+/// num crash: ver `devolver_todas`) e desde quando.
+static ESCONDIDAS: std::sync::Mutex<Vec<(isize, Instant)>> = std::sync::Mutex::new(Vec::new());
 
 /// Deixa a janela 100% transparente. false = nao da (ela ja usa transparencia propria).
 fn esconder(h: isize) -> bool {
@@ -286,7 +286,7 @@ fn esconder(h: isize) -> bool {
         }
         // Marca antes: mudar o estilo espera o app responder (no comeco ele demora).
         if let Ok(mut v) = ESCONDIDAS.lock() {
-            v.push((h, true, Instant::now()));
+            v.push((h, Instant::now()));
         }
         SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as isize);
         SetLayeredWindowAttributes(h as HWND, 0, 0, LWA_ALPHA);
@@ -299,13 +299,11 @@ fn mostrar(h: isize) {
     descobrir(h);
     let Ok(mut v) = ESCONDIDAS.lock() else { return };
     let Some(i) = v.iter().position(|e| e.0 == h) else { return };
-    let (_, pusemos, _) = v.remove(i);
+    v.remove(i);
     unsafe {
         SetLayeredWindowAttributes(h as HWND, 0, 255, LWA_ALPHA);
-        if pusemos {
-            let ex = GetWindowLongPtrW(h as HWND, GWL_EXSTYLE) as u32;
-            SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, (ex & !WS_EX_LAYERED) as isize);
-        }
+        let ex = GetWindowLongPtrW(h as HWND, GWL_EXSTYLE) as u32;
+        SetWindowLongPtrW(h as HWND, GWL_EXSTYLE, (ex & !WS_EX_LAYERED) as isize);
     }
 }
 
@@ -384,7 +382,9 @@ unsafe extern "system" fn gancho_vigia(_: HWINEVENTHOOK, _: u32, hwnd: HWND, obj
     {
         // Primeiro a cobertura (instantanea, e nossa); depois o pedido ao app (pode demorar).
         cobrir(hwnd as isize);
-        esconder(hwnd as isize);
+        if !esconder(hwnd as isize) {
+            descobrir(hwnd as isize);
+        }
     }
 }
 
@@ -491,7 +491,7 @@ fn cobrir(h: isize) {
 /// Tira a cobertura da janela `h` (de qualquer linha: quem destroi e a vigia, dona dela).
 fn descobrir(h: isize) {
     if COBERTAS.lock().is_ok_and(|c| c.iter().any(|e| e.0 == h)) {
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW(VIGIA.load(std::sync::atomic::Ordering::SeqCst), WM_DESCOBRIR, h as usize, 0) };
+        unsafe { PostThreadMessageW(VIGIA.load(std::sync::atomic::Ordering::SeqCst), WM_DESCOBRIR, h as usize, 0) };
     }
 }
 
@@ -645,7 +645,7 @@ fn processo_criado_em(pid: u32) -> Option<u64> {
         let (mut c, mut e, mut k, mut u) = (z(), z(), z(), z());
         let ok = GetProcessTimes(p, &mut c, &mut e, &mut k, &mut u) != 0;
         CloseHandle(p);
-        ok.then(|| (c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64)
+        ok.then_some((c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64)
     }
 }
 
@@ -704,7 +704,7 @@ impl Efeitos {
     }
 
     pub fn animando(&self) -> bool {
-        !self.anims.is_empty()
+        !self.anims.is_empty() || !self.abrindo.is_empty()
     }
 
     /// Restaurar pela dock: o efeito ao contrario, saindo do icone, e so entao a janela volta.
@@ -798,14 +798,11 @@ impl Efeitos {
                 None => mostrar(h),
             }
         }
-        if self.lancados.is_empty() {
-            abertura(None);
-        }
         // Rede de seguranca: nada fica transparente por nossa causa sem estar animando ou
         // esperando o retrato.
         let soltas: Vec<isize> = ESCONDIDAS
             .lock()
-            .map(|v| v.iter().filter(|e| e.2.elapsed() >= Duration::from_millis(300)).map(|e| e.0).collect())
+            .map(|v| v.iter().filter(|e| e.1.elapsed() >= Duration::from_millis(300)).map(|e| e.0).collect())
             .unwrap_or_default();
         for h in soltas {
             if !self.abrindo.iter().any(|a| a.0 == h) && !self.anims.iter().any(|a| a.hwnd == h) {
@@ -837,7 +834,7 @@ impl Efeitos {
             }
             i += 1;
         }
-        // Retrato da janela em foco: pouco depois de ganhar o foco e a cada 2 s.
+        // Retrato da janela em foco: pouco depois de ganhar o foco e quando da para minimizar.
         let fg = janelas::foco();
         if fg != self.foco.0 {
             // A que perdeu o foco ainda esta na tela: retrato dela agora.

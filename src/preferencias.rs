@@ -13,6 +13,8 @@ use eframe::egui::{
 
 use crate::config::{AnimacaoAbrir, Comportamento, EfeitoJanela, Config, EstiloBarra, Fixado, Lado, Monitores, Tema};
 use crate::i18n::{tr, trf, Idioma};
+use crate::shell::fundo::Fundo;
+use crate::shell::superficie::criar_fundo;
 use crate::{atualizacao, logo, mouse_hider, servico, win};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,6 +102,8 @@ struct Prefs {
     arte_argus: Option<TextureHandle>,
     /// Janelinha da previa das animacoes.
     arte_janela: Option<TextureHandle>,
+    /// Fundo de vidro da janela e o que ele retrata: (largura, altura, raio, aparencia).
+    vidro: Option<(TextureHandle, (u32, u32, f32, crate::config::Aparencia))>,
 }
 
 /// Estado de uma lista arrastavel.
@@ -113,6 +117,39 @@ struct ListaArrastavel {
 }
 
 static HWND_PREFS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+thread_local! {
+    /// Janela de desfoque atras desta (a mesma da dock, com os cantos recortados) e o visual dela.
+    static DESFOQUE: std::cell::RefCell<Option<(isize, Fundo)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Area cliente na tela. Maximizada, a janela passa 8 px de cada lado do monitor e a cliente nao.
+fn area_cliente(h: windows_sys::Win32::Foundation::HWND) -> windows_sys::Win32::Foundation::RECT {
+    unsafe {
+        let mut r = std::mem::zeroed();
+        windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(h, &mut r);
+        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(h, std::ptr::null_mut(), (&raw mut r).cast(), 2);
+        r
+    }
+}
+
+/// Poe a janela de desfoque exatamente atras das Preferencias.
+fn alinhar_desfoque(h: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    DESFOQUE.with_borrow(|d| {
+        let Some((fundo, comp)) = d else { return };
+        unsafe {
+            let r = area_cliente(h);
+            // A primeira linha da janela fica fora da regiao (ver `arredondar`).
+            let (w, alt) = (r.right - r.left, r.bottom - r.top - 1);
+            let raio = if IsZoomed(h) != 0 { 0.0 } else { 16.0 * GetDpiForWindow(h) as f32 / 96.0 };
+            comp.ajustar(w as f32, alt as f32, raio);
+            let mostrar = if IsWindowVisible(h) != 0 && IsIconic(h) == 0 { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+            SetWindowPos(*fundo as _, h, r.left, r.top + 1, w, alt, SWP_NOACTIVATE | mostrar);
+        }
+    });
+}
 
 fn forte() -> FontFamily {
     FontFamily::Name("forte".into())
@@ -156,6 +193,8 @@ pub fn rodar() -> i32 {
                 && let RawWindowHandle::Win32(w) = h.as_raw()
             {
                 vidro_da_janela(w.hwnd.get());
+                let fundo = criar_fundo(false);
+                DESFOQUE.with_borrow_mut(|d| *d = Fundo::novo(fundo).map(|c| (fundo, c)));
                 sem_moldura_classica(w.hwnd.get());
                 HWND_PREFS.store(w.hwnd.get(), std::sync::atomic::Ordering::SeqCst);
             }
@@ -196,6 +235,7 @@ pub fn rodar() -> i32 {
                 arte_arke: None,
                 arte_argus: None,
                 arte_janela: None,
+                vidro: None,
             }))
         }),
     );
@@ -206,8 +246,7 @@ pub fn rodar() -> i32 {
     0
 }
 
-/// Janela sem moldura: so tema escuro e sem a borda de 1 px do Windows. O fundo e o proprio
-/// vidro escuro pintado pelo egui (uma camada so, recortada nos cantos de 16).
+/// Janela sem moldura: so tema escuro e sem a borda de 1 px do Windows.
 fn vidro_da_janela(hwnd: isize) {
     use windows_sys::Win32::Graphics::Dwm::*;
     unsafe {
@@ -225,13 +264,18 @@ fn vidro_da_janela(hwnd: isize) {
 fn sem_moldura_classica(hwnd: isize) {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCPAINT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCPAINT, WM_WINDOWPOSCHANGED};
     unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
         unsafe {
             match m {
                 // lParam -1: muda o estado de ativa sem redesenhar a moldura.
                 WM_NCACTIVATE => DefSubclassProc(h, m, w, -1),
                 WM_NCPAINT => 0,
+                // Aqui, e nao a cada quadro: arrastar a janela para o laco do egui.
+                WM_WINDOWPOSCHANGED => {
+                    alinhar_desfoque(h);
+                    DefSubclassProc(h, m, w, l)
+                }
                 _ => DefSubclassProc(h, m, w, l),
             }
         }
@@ -243,9 +287,9 @@ fn sem_moldura_classica(hwnd: isize) {
 /// arredondados. Maximizada, volta a ser retangular.
 fn arredondar(hwnd: isize, tam: &mut (i32, i32)) {
     use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, SetWindowRgn};
+    use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, OffsetRgn, SetWindowRgn};
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, IsZoomed};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect, IsZoomed};
     unsafe {
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         GetClientRect(hwnd as _, &mut r);
@@ -258,9 +302,15 @@ fn arredondar(hwnd: isize, tam: &mut (i32, i32)) {
         let d = (GetDpiForWindow(hwnd as _) as f32 / 96.0 * 32.0).round() as i32;
         // Comeca em y = 1: a primeira linha e a borda que o Windows pinta de branco em janela sem moldura.
         let rgn = if max { CreateRectRgn(0, 1, r.right, r.bottom) } else { CreateRoundRectRgn(0, 1, r.right + 1, r.bottom + 1, d, d) };
+        // A regiao conta do canto da janela, nao da area cliente.
+        let mut j = r;
+        GetWindowRect(hwnd as _, &mut j);
+        let c = area_cliente(hwnd as _);
+        OffsetRgn(rgn, c.left - j.left, c.top - j.top);
         SetWindowRgn(hwnd as _, rgn, 1);
     }
 }
+
 /// Fontes do Windows para escritas que o Segoe UI nao tem, na ordem do idioma em uso (o kanji
 /// do japones e o hanzi do chines tem formas diferentes: o idioma escolhe qual vem primeiro).
 /// So as necessarias: as fontes CJK tem 10-20 MB cada (a janela de Preferencias e um processo
@@ -577,6 +627,7 @@ fn deslizante_u(ui: &mut egui::Ui, rotulo: &str, v: &mut u32, faixa: std::ops::R
         }
     });
 }
+
 /// Atraso em ms, mostrado em ms abaixo de 1 s e em segundos dali para cima (passos de 10 ms).
 fn deslizante_ms(ui: &mut egui::Ui, rotulo: &str, dica: &str, v: &mut u32, max: u32) {
     linha(ui, rotulo, dica, |ui| {
@@ -855,6 +906,45 @@ impl Prefs {
         }
     }
 
+    /// O vidro da dock no tamanho da janela, refeito so quando o tamanho ou a aparencia muda.
+    fn fundo_de_vidro(&mut self, ctx: &egui::Context, total: Rect) -> egui::TextureId {
+        let k = ctx.pixels_per_point();
+        let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let a = &self.cfg.aparencia;
+        let chave = ((total.width() * k).round() as u32, (total.height() * k).round() as u32, if max { 0.0 } else { 16.0 * k }, a.clone());
+        if let Some((t, c)) = &self.vidro
+            && *c == chave
+        {
+            return t.id();
+        }
+        // Sempre escuro (o texto daqui e claro) e mais cheio que a dock: ha muito texto miudo.
+        // A borda e fraca: forte, vira uma linha branca no topo da janela.
+        let e = crate::gfx::Estilo { escuro: true, transparencia: a.transparencia.min(0.55), borda: a.brilho_borda * 0.4, ..crate::shell::estilo(&self.cfg) };
+        DESFOQUE.with_borrow(|d| {
+            if let Some((_, c)) = d {
+                c.opacidade(e.forca_desfoque);
+            }
+        });
+        let mut px = tiny_skia::Pixmap::new(chave.0.max(1), chave.1.max(1)).unwrap();
+        if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 1.0, chave.0 as f32, chave.1 as f32 - 1.0) {
+            if max {
+                crate::gfx::vidro_liso(&mut px, r, &e);
+            } else {
+                crate::gfx::vidro(&mut px, r, chave.2, &e);
+            }
+        }
+        let img = ColorImage::from_rgba_premultiplied([px.width() as usize, px.height() as usize], px.data());
+        let t = ctx.load_texture("vidro", img, egui::TextureOptions::NEAREST);
+        let id = t.id();
+        self.vidro = Some((t, chave));
+        id
+    }
+
+    fn aplicar_idioma(&self, ctx: &egui::Context) {
+        crate::i18n::definir(self.cfg.idioma);
+        definir_fontes(ctx);
+    }
+
     fn pagina_geral(&mut self, ui: &mut egui::Ui) {
         cartao(ui, "Idioma", |ui| {
             let antes = self.cfg.idioma;
@@ -862,8 +952,7 @@ impl Prefs {
                 escolha_idioma(ui, &mut self.cfg.idioma);
             });
             if self.cfg.idioma != antes {
-                crate::i18n::definir(self.cfg.idioma);
-                definir_fontes(ui.ctx());
+                self.aplicar_idioma(ui.ctx());
             }
         });
         cartao(ui, "Inicialização", |ui| {
@@ -909,6 +998,7 @@ impl Prefs {
                 Ok(c) => {
                     crate::config::guardar_backup(&serde_json::to_string_pretty(&self.cfg).unwrap_or_default(), "antes-de-importar");
                     self.cfg = Config { tutorial_visto: true, ..c };
+                    self.aplicar_idioma(ui.ctx());
                     self.avisar("Personalizações importadas e aplicadas.");
                 }
                 Err(e) => self.avisar(trf("Não deu para importar: {}", &[&e])),
@@ -919,14 +1009,13 @@ impl Prefs {
                 if botao(ui, "Mostrar tutorial", false).clicked() {
                     self.tutorial = Some(0);
                 }
-                if botao(ui, "Reiniciar o Taskbar Z", false).clicked()
-                    && let Ok(exe) = std::env::current_exe()
-                {
-                    let _ = std::process::Command::new(exe).spawn();
+                if botao(ui, "Reiniciar o Taskbar Z", false).clicked() {
+                    reiniciar_shell();
                 }
                 if botao(ui, "Restaurar padrões", false).clicked() {
                     let fixados = self.cfg.fixados.clone();
                     self.cfg = Config { fixados, tutorial_visto: true, ..Config::default() };
+                    self.aplicar_idioma(ui.ctx());
                 }
             });
         });
@@ -1441,7 +1530,8 @@ impl Prefs {
             p.rect_filled(cheia, CornerRadius::same(8), if m.ativo { rgb(crate::logo::MARCA[0]) } else { FRACO });
             ui.add_space(4.0);
             ui.ctx().request_repaint_after(Duration::from_millis(100));
-        });        let capturando = self.capturando;
+        });
+        let capturando = self.capturando;
         let mut novo: Option<String> = None;
         let mut iniciar = false;
         cartao(ui, "Atalho global", |ui| {
@@ -1699,37 +1789,16 @@ impl Prefs {
             ui.add_space(4.0);
         });
         cartao(ui, "Por que o Argus", |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for (titulo, txt) in [
+            motivos(ui, ARGUS_COR, &[
                 ("Rápido de verdade", "Abre em menos de um segundo; trocar de página e ordenar leva até 52 ms."),
                 ("Volta no tempo", "Guarda 30 dias de histórico: clique num momento da curva e veja o que pesava."),
                 ("Quem está usando o arquivo", "Arraste um arquivo ou pasta para a janela e veja qual processo está segurando."),
                 ("Portas e conexões", "Ache o programa que usa uma porta e derrube a conexão ali mesmo."),
                 ("Temperatura e saúde do disco", "Temperatura e consumo da CPU, saúde e atributos SMART dos discos."),
-            ] {
-                ui.horizontal_top(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 3.0, rgb(ARGUS_COR));
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new(tr(titulo)).family(forte()).color(TEXTO));
-                        ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
-                    });
-                });
-            }
+            ]);
         });
         cartao(ui, "Em números", |ui| {
-            ui.horizontal(|ui| {
-                let larg = ((ui.available_width() - 16.0) / 3.0).floor();
-                for (valor, txt) in [("0,7 s", "para abrir (Gerenciador de Tarefas: 3 s)"), ("28–52 ms", "para trocar de página e ordenar"), ("30 dias", "de histórico para revisar")] {
-                    let (r, _) = ui.allocate_exact_size(vec2(larg, 72.0), Sense::hover());
-                    let p = ui.painter();
-                    p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha(8));
-                    p.text(pos2(r.left() + 12.0, r.top() + 22.0), egui::Align2::LEFT_CENTER, tr(valor), FontId::new(20.0, forte()), rgb(ARGUS_COR));
-                    let galeria = ui.fonts_mut(|f| f.layout(tr(txt).to_string(), FontId::proportional(11.0), FRACO, larg - 24.0));
-                    p.galley(pos2(r.left() + 12.0, r.top() + 38.0), galeria, FRACO);
-                }
-            });
+            numeros(ui, ARGUS_COR, &[("0,7 s", "para abrir (Gerenciador de Tarefas: 3 s)"), ("28–52 ms", "para trocar de página e ordenar"), ("30 dias", "de histórico para revisar")]);
             ui.label(RichText::new(tr("Medições publicadas pelo próprio projeto Argus.")).size(10.5).color(FRACO));
         });
         cartao(ui, "Com o Taskbar Z", |ui| {
@@ -1837,37 +1906,16 @@ impl Prefs {
             ui.add_space(4.0);
         });
         cartao(ui, "Por que o Arke", |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for (titulo, txt) in [
+            motivos(ui, ARKE_COR, &[
                 ("Nunca trava", "Listar, ordenar, miniaturas, buscas e cópias rodam por trás. Uma pasta com 100 mil arquivos ou uma rede fora do ar não congela a janela."),
                 ("Acha qualquer arquivo na hora", "Mantém um índice dos nomes de todos os discos e mostra os resultados enquanto você digita."),
                 ("Muitas pastas ao mesmo tempo", "Abas numa barra lateral, áreas de trabalho e tela dividida em dois painéis."),
                 ("Espiar com a barra de espaço", "Imagens, PDF, Office, vídeos, áudio, código e arquivos compactados, sem abrir outro programa."),
                 ("Seguro com o seu Windows", "Não muda nada no sistema sem você pedir; extensões de outros programas rodam em outro processo."),
-            ] {
-                ui.horizontal_top(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 3.0, rgb(ARKE_COR));
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new(tr(titulo)).family(forte()).color(TEXTO));
-                        ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
-                    });
-                });
-            }
+            ]);
         });
         cartao(ui, "Em números", |ui| {
-            ui.horizontal(|ui| {
-                let larg = ((ui.available_width() - 16.0) / 3.0).floor();
-                for (valor, txt) in [("0,7 s", "para abrir uma pasta com 100 mil arquivos"), ("0,2 s", "para mandar 20 mil arquivos à Lixeira (Explorador: 47 s)"), ("10 s", "para indexar um disco com 4 milhões de arquivos")] {
-                    let (r, _) = ui.allocate_exact_size(vec2(larg, 72.0), Sense::hover());
-                    let p = ui.painter();
-                    p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha(8));
-                    p.text(pos2(r.left() + 12.0, r.top() + 22.0), egui::Align2::LEFT_CENTER, tr(valor), FontId::new(20.0, forte()), rgb([0xF0, 0x8A, 0x5D]));
-                    let galeria = ui.fonts_mut(|f| f.layout(tr(txt).to_string(), FontId::proportional(11.0), FRACO, larg - 24.0));
-                    p.galley(pos2(r.left() + 12.0, r.top() + 38.0), galeria, FRACO);
-                }
-            });
+            numeros(ui, [0xF0, 0x8A, 0x5D], &[("0,7 s", "para abrir uma pasta com 100 mil arquivos"), ("0,2 s", "para mandar 20 mil arquivos à Lixeira (Explorador: 47 s)"), ("10 s", "para indexar um disco com 4 milhões de arquivos")]);
             ui.label(RichText::new(tr("Medições publicadas pelo próprio projeto Arke.")).size(10.5).color(FRACO));
         });
         cartao(ui, "Com o Taskbar Z", |ui| {
@@ -2000,11 +2048,7 @@ impl Prefs {
             let galeria = ui.fonts_mut(|f| {
                 f.layout(tr(texto).to_string(), FontId::proportional(13.0), FRACO, cartao.width() - 64.0)
             });
-            let altura_txt = galeria.size().y;
-            let mut job_pos = pos2(cartao.left() + 32.0, cartao.top() + 144.0);
-            job_pos.x += (cartao.width() - 64.0 - galeria.size().x) / 2.0;
-            p.galley(job_pos, galeria, FRACO);
-            let _ = altura_txt;
+            p.galley(pos2(cartao.center().x - galeria.size().x / 2.0, cartao.top() + 144.0), galeria, FRACO);
             // Pontinhos do progresso.
             let n = TUTORIAL.len();
             let y = cartao.bottom() - 72.0;
@@ -2051,6 +2095,14 @@ impl Prefs {
         }
     }
 
+    fn gravar(&mut self) {
+        self.cfg.salvar();
+        self.cfg_mod = crate::config::modificado();
+        self.salvo = self.cfg.clone();
+        self.alterado_em = None;
+        avisar_shell();
+    }
+
     /// Grava (com atraso para sliders) e avisa o shell.
     fn sincronizar(&mut self, ctx: &egui::Context) {
         // O shell gravou (app fixado pela dock, ordem nova...): traz para ca sem perder o que
@@ -2073,11 +2125,7 @@ impl Prefs {
             // Arrastando um slider: grava a cada 150 ms para o shell acompanhar ao vivo (o shell
             // so redesenha, sem recriar as janelas, quando muda so tamanho/aparencia).
             if agora.duration_since(desde) >= Duration::from_millis(150) {
-                self.cfg.salvar();
-                self.cfg_mod = crate::config::modificado();
-                self.salvo = self.cfg.clone();
-                self.alterado_em = None;
-                avisar_shell();
+                self.gravar();
             } else {
                 ctx.request_repaint_after(Duration::from_millis(160));
             }
@@ -2088,6 +2136,37 @@ impl Prefs {
         }
         ctx.request_repaint_after(Duration::from_secs(1));
     }
+}
+
+/// Lista com marcador colorido: (titulo, texto).
+fn motivos(ui: &mut egui::Ui, cor: [u8; 3], itens: &[(&str, &str)]) {
+    ui.spacing_mut().item_spacing.y = 6.0;
+    for (titulo, txt) in itens {
+        ui.horizontal_top(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.0, rgb(cor));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(RichText::new(tr(titulo)).family(forte()).color(TEXTO));
+                ui.label(RichText::new(tr(txt)).size(12.0).color(FRACO));
+            });
+        });
+    }
+}
+
+/// Tres quadros lado a lado: (numero, o que ele mede).
+fn numeros(ui: &mut egui::Ui, cor: [u8; 3], itens: &[(&str, &str); 3]) {
+    ui.horizontal(|ui| {
+        let larg = ((ui.available_width() - 16.0) / 3.0).floor();
+        for (valor, txt) in itens {
+            let (r, _) = ui.allocate_exact_size(vec2(larg, 72.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, CornerRadius::same(12), Color32::from_white_alpha(8));
+            p.text(pos2(r.left() + 12.0, r.top() + 22.0), egui::Align2::LEFT_CENTER, tr(valor), FontId::new(20.0, forte()), rgb(cor));
+            let galeria = ui.fonts_mut(|f| f.layout(tr(txt).to_string(), FontId::proportional(11.0), FRACO, larg - 24.0));
+            p.galley(pos2(r.left() + 12.0, r.top() + 38.0), galeria, FRACO);
+        }
+    });
 }
 
 /// Rasteriza um logo SVG em 192 px (Arke, Argus).
@@ -2137,6 +2216,16 @@ fn reportar_erro() {
     win::abrir(&format!("https://github.com/asguth/taskbar-z/issues/new?title={}&body={}", codificar("[Erro] "), codificar(&corpo)));
 }
 
+/// Fecha o shell (se estiver rodando) e abre outro quando ele terminar de sair.
+fn reiniciar_shell() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let h = unsafe { FindWindowW(win::wide(crate::shell::CLASSE_PRINCIPAL).as_ptr(), std::ptr::null()) };
+    let pid = win::janelas::pid(h);
+    let _ = std::process::Command::new(&exe).arg("--sair").status();
+    let _ = std::process::Command::new(&exe).args(["--reiniciar", &pid.to_string()]).spawn();
+}
+
 /// Manda o shell recarregar a config (se ele estiver rodando).
 pub fn avisar_shell() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -2169,11 +2258,19 @@ impl eframe::App for Prefs {
         self.sincronizar(ctx);
     }
 
+    /// Fechou antes dos 150 ms do atraso: a ultima mudanca tambem vale.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.cfg != self.salvo {
+            self.gravar();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Atualizou: reabre as Preferencias pela versao nova (a nova espera esta sair, por
         // causa da trava de janela unica).
         if let atualizacao::Estado::Instalado(_) = atualizacao::estado() {
             let exe = atualizacao::pasta_instalacao().join("TaskbarZ.exe");
+            self.on_exit(None);
             if exe.exists() {
                 let _ = std::process::Command::new(&exe).args(["--config", "--reiniciar", &std::process::id().to_string()]).spawn();
             }
@@ -2181,8 +2278,8 @@ impl eframe::App for Prefs {
         }
         let total = ui.max_rect();
         let p = ui.painter().clone();
-        // Sem desfoque do Windows atras: ele vira um retangulo que vaza pelos cantos.
-        p.rect_filled(total, CornerRadius::same(16), Color32::from_rgb(24, 24, 30));
+        let vidro = self.fundo_de_vidro(ui.ctx(), total);
+        p.image(vidro, total, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         let larg = 208.0;
         let lateral = Rect::from_min_size(total.min, vec2(larg, total.height()));
         let painel = lateral.shrink(8.0);

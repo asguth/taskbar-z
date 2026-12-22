@@ -50,7 +50,7 @@ const T_SEGUNDO: usize = 1;
 const T_RECONSTRUIR: usize = 3;
 const HOTKEY_MOUSE: i32 = 1;
 
-/// O cubic-bezier(.175,.885,.32,2.2) do CSS: sai rapido, passa do alvo e acomoda.
+/// Sai rapido, passa do alvo e acomoda.
 pub fn mola(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let c1 = 2.2;
@@ -105,10 +105,8 @@ pub enum Cmd {
     Midia(u8),
     MouseHider,
     Fixar(String),
-    Desafixar(String),
     TravarIcones,
     Iniciar,
-    Busca,
     Notificacoes,
     /// Navega o calendario: -1/+1 mes, 0 = volta para hoje.
     Calendario(i32),
@@ -436,8 +434,7 @@ fn encerrar() {
 }
 
 fn processar_fila() {
-    loop {
-        let Some(c) = FILA.with(|f| f.borrow_mut().pop_front()) else { break };
+    while let Some(c) = FILA.with(|f| f.borrow_mut().pop_front()) {
         if let Some(c) = executar_fora(c) {
             com_app(|a| a.executar(c));
         }
@@ -486,7 +483,6 @@ fn executar_fora(c: Cmd) -> Option<Cmd> {
             }
         }
         Cmd::Iniciar => sistema::menu_iniciar(),
-        Cmd::Busca => sistema::busca(),
         Cmd::Notificacoes => sistema::central_notificacoes(),
         Cmd::Wifi => assinc::pedir(assinc::Pedido::AlternarWifi),
         Cmd::Rede => sistema::alternar_rede(),
@@ -527,7 +523,6 @@ pub fn estilo(cfg: &Config) -> Estilo {
         tinta: a.tinta,
         forca_tinta: a.forca_tinta,
         destaque: a.destaque,
-        desfoque: a.desfoque && a.forca_desfoque > 0.01,
         forca_desfoque: if a.desfoque { a.forca_desfoque.clamp(0.0, 1.0) } else { 0.0 },
     }
 }
@@ -537,6 +532,15 @@ fn escolhido(m: &Monitor, modo: Monitores, lista: &[String]) -> bool {
         Monitores::Todos => true,
         Monitores::Principal => m.principal,
         Monitores::Escolhidos => lista.iter().any(|n| n.eq_ignore_ascii_case(&m.nome)),
+    }
+}
+
+/// Borda do monitor em que uma appbar da dock fica.
+fn borda(lado: Lado) -> u32 {
+    match lado {
+        Lado::Inferior => appbar::ABE_BOTTOM,
+        Lado::Esquerda => appbar::ABE_LEFT,
+        Lado::Direita => appbar::ABE_RIGHT,
     }
 }
 
@@ -595,13 +599,8 @@ impl App {
             for m in monitores.iter().filter(|m| escolhido(m, self.cfg.dock.monitores, &self.cfg.dock.monitores_escolhidos)) {
                 let mut d = Dock::nova(m.clone(), self.cfg.dock.lado);
                 if self.cfg.dock.comportamento == Comportamento::Fixa {
-                    let lado = match self.cfg.dock.lado {
-                        Lado::Inferior => appbar::ABE_BOTTOM,
-                        Lado::Esquerda => appbar::ABE_LEFT,
-                        Lado::Direita => appbar::ABE_RIGHT,
-                    };
                     appbar::registrar(d.sup.hwnd, self.msg_appbar);
-                    appbar::posicionar(d.sup.hwnd, lado, m.rect, d.reserva(&self.cfg.dock));
+                    appbar::posicionar(d.sup.hwnd, borda(d.lado), m.rect, d.reserva(&self.cfg.dock));
                     d.appbar = true;
                 } else if self.cfg.dock.comportamento == Comportamento::AutoOcultar && !self.previa_ativa(true) {
                     d.oculta = 1.0;
@@ -663,12 +662,7 @@ impl App {
         }
         for d in &self.docks {
             if d.appbar {
-                let lado = match d.lado {
-                    Lado::Inferior => appbar::ABE_BOTTOM,
-                    Lado::Esquerda => appbar::ABE_LEFT,
-                    Lado::Direita => appbar::ABE_RIGHT,
-                };
-                appbar::posicionar(d.sup.hwnd, lado, d.mon.rect, d.reserva(&self.cfg.dock));
+                appbar::posicionar(d.sup.hwnd, borda(d.lado), d.mon.rect, d.reserva(&self.cfg.dock));
             }
         }
     }
@@ -749,19 +743,20 @@ impl App {
         mudou |= tec != self.dados.teclado;
         self.dados.teclado = tec;
         self.dados.mouse_hider = mouse_hider::ativo();
-        let bt = assinc::retrato().bluetooth;
+        let bt = assinc::bluetooth();
         mudou |= bt != self.dados.bluetooth;
         self.dados.bluetooth = bt;
-        if tudo || self.tique % 10 == 0 {
-            self.dados.rede = sistema::rede();
-            self.dados.teclados = sistema::layouts().len();
-            self.dados.bateria = sistema::bateria();
+        if tudo || self.tique.is_multiple_of(10) {
+            let (rede, teclados, bateria) = (sistema::rede(), sistema::layouts().len(), sistema::bateria());
+            mudou |= rede != self.dados.rede || teclados != self.dados.teclados || bateria != self.dados.bateria;
+            self.dados.rede = rede;
+            self.dados.teclados = teclados;
+            self.dados.bateria = bateria;
             let cheia = sistema::lixeira_cheia();
             if cheia != self.lixeira_cheia {
                 self.lixeira_cheia = cheia;
                 self.atualizar_itens_dock();
             }
-            mudou = true;
         }
         if mudou {
             for b in &mut self.barras {
@@ -797,14 +792,15 @@ impl App {
         let fixados_exe: Vec<String> = cfg.fixados.iter().map(|f| f.exe.to_lowercase()).collect();
         for d in &mut self.docks {
             let mut v: Vec<ItemDock> = Vec::new();
-            let novo = |tipo: Tipo, nome: String, icone: String| ItemDock { tipo, nome, icone, janelas: Vec::new(), ativo: false, escala: 1.0, pulo: 0.0 };
+            let novo = |tipo: Tipo, nome: String, icone: String| ItemDock { tipo, nome, icone, janelas: Vec::new(), escala: 1.0, pulo: 0.0 };
             if cfg.dock.mostrar_iniciar {
                 v.push(novo(Tipo::Iniciar, crate::i18n::tr("Iniciar").into(), String::new()));
             }
             let das_janelas = |exe: &str| -> Vec<isize> {
                 self.janelas
                     .iter()
-                    .filter(|j| j.exe == exe && (!cfg.dock.apenas_janelas_do_monitor || j.monitor == d.mon.hmon))
+                    // Exe vazio = janela de processo protegido: nao e de nenhum fixado.
+                    .filter(|j| !exe.is_empty() && j.exe == exe && (!cfg.dock.apenas_janelas_do_monitor || j.monitor == d.mon.hmon))
                     .map(|j| j.hwnd)
                     .collect()
             };
@@ -851,12 +847,13 @@ impl App {
             if cfg.dock.mostrar_lixeira {
                 let chave = if self.lixeira_cheia { "::{645FF040-5081-101B-9F08-00AA002F954E}#cheia" } else { "::{645FF040-5081-101B-9F08-00AA002F954E}" };
                 v.push(novo(Tipo::Lixeira, crate::i18n::tr("Lixeira").into(), chave.into()));
-            }            // Mantem escala/pulo dos itens que continuam.
+            }
             let mudou = v.len() != d.itens.len()
-                || v.iter().zip(&d.itens).any(|(a, b)| a.chave() != b.chave() || a.janelas != b.janelas || a.icone != b.icone || a.nome != b.nome);
+                || v.iter().zip(&d.itens).any(|(a, b)| a.tipo != b.tipo || a.janelas != b.janelas || a.icone != b.icone || a.nome != b.nome);
             if mudou {
+                // Mantem escala/pulo dos itens que continuam.
                 for it in &mut v {
-                    if let Some(velho) = d.itens.iter().find(|o| o.chave() == it.chave() && o.tipo == it.tipo) {
+                    if let Some(velho) = d.itens.iter().find(|o| o.chave() == it.chave()) {
                         it.escala = velho.escala;
                         it.pulo = velho.pulo;
                     }
@@ -938,10 +935,10 @@ impl App {
         self.atualizar_itens_dock();
         self.atualizar_dados(false);
         // Atualizacao automatica: 30 s depois de abrir e a cada 6 h (so na copia instalada).
-        if self.cfg.atualizar_automaticamente && (self.tique == 60 || self.tique % (6 * 3600 * 2) == 0) && crate::atualizacao::instalado() {
+        if self.cfg.atualizar_automaticamente && (self.tique == 60 || self.tique.is_multiple_of(6 * 3600 * 2)) && crate::atualizacao::instalado() {
             crate::atualizacao::verificar_em_fundo(true, self.cfg.participar_rc);
         }
-        if self.cfg.ocultar_barra_windows && self.tique % 4 == 0 {
+        if self.cfg.ocultar_barra_windows && self.tique.is_multiple_of(4) {
             appbar::esconder_barra_windows();
         }
         // A cada 10 s: le a pasta dos fixados do Windows, que quase nunca muda.
@@ -955,8 +952,12 @@ impl App {
             if janelas::tela_cheia(fg, &m.rect) {
                 self.tela_cheia.insert(m.hmon);
             }
+            // Mudar so a escala (DPI) nao manda WM_DISPLAYCHANGE.
+            if self.barras.iter().map(|b| &b.mon).chain(self.docks.iter().map(|d| &d.mon)).any(|x| x.hmon == m.hmon && x.escala != m.escala) {
+                unsafe { SetTimer(self.principal as HWND, T_RECONSTRUIR, 100, None) };
+            }
         }
-        if self.popup.is_none() && self.tique % 4 == 0 {
+        if self.popup.is_none() && self.tique.is_multiple_of(4) {
             for b in &self.barras {
                 b.sup.ao_topo();
             }
@@ -1109,11 +1110,11 @@ impl App {
         let dono_popup = self.popup.as_ref().map(|p| p.dono.clone());
 
         // ---- barras
-        let cfgb = self.cfg.barra.clone();
+        let (cfgb, cfgd) = (&self.cfg.barra, &self.cfg.dock);
         let (forca_barra, forca_dock) = (self.previa_ativa(false), self.previa_ativa(true));
         for (i, b) in self.barras.iter_mut().enumerate() {
             let m = b.mon.rect;
-            let alt = b.altura(&cfgb);
+            let alt = b.altura(cfgb);
             let na_borda = p.x >= m.left && p.x < m.right && p.y >= m.top && p.y <= m.top + 1;
             let sobre = p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.top + alt + (4.0 * b.mon.escala) as i32;
             let popup_meu = matches!(&dono_popup, Some(Dono::Barra(bi, _)) if *bi == i);
@@ -1136,13 +1137,11 @@ impl App {
         }
 
         // ---- docks
-        let cfgd = self.cfg.dock.clone();
         for (i, d) in self.docks.iter_mut().enumerate() {
             let m = d.mon.rect;
-            let s = d.mon.escala;
             let na_borda = match d.lado {
                 Lado::Inferior => p.y >= m.bottom - 1 && p.y < m.bottom && p.x >= m.left && p.x < m.right,
-                Lado::Esquerda => p.x >= m.left && p.x <= m.left && p.y >= m.top && p.y < m.bottom,
+                Lado::Esquerda => p.x == m.left && p.y >= m.top && p.y < m.bottom,
                 Lado::Direita => p.x >= m.right - 1 && p.x < m.right && p.y >= m.top && p.y < m.bottom,
             };
             let lx = (p.x - d.sup.x) as f32;
@@ -1168,24 +1167,22 @@ impl App {
             if d.mouse.is_some() && !d.sup.visivel {
                 d.mouse = None;
             }
-            d.mexendo = d.passo(&cfgd, animar, dt);
+            d.mexendo = d.passo(cfgd, animar, dt);
             if d.mexendo {
                 d.sujo = true;
             }
-            let _ = s;
         }
 
         // ---- popup
         let itens_mexendo = self.popup.as_mut().is_some_and(|pp| pp.passo(dt));
-        if let Some(pp) = &mut self.popup
-            && pp.anim < 1.0
-        {
-            pp.anim = (pp.anim + if animar { dt / 0.35 } else { 1.0 }).min(1.0);
-            self.desenhar_popup();
-        } else if itens_mexendo {
-            self.desenhar_popup();
-        } else if self.popup.as_ref().is_some_and(|p| p.rolando || p.sub.as_ref().is_some_and(|s| s.rolando)) {
-            self.desenhar_popup();
+        if let Some(pp) = &mut self.popup {
+            let abrindo = pp.anim < 1.0;
+            if abrindo {
+                pp.anim = (pp.anim + if animar { dt / 0.35 } else { 1.0 }).min(1.0);
+            }
+            if abrindo || itens_mexendo || pp.rolando || pp.sub.as_ref().is_some_and(|s| s.rolando) {
+                self.desenhar_popup();
+            }
         }
         self.cuidar_previa(p);
         self.cuidar_calendario(p);
@@ -1315,7 +1312,6 @@ impl App {
                     if let (Some(p), Some(Popup { dono: Dono::Barra(bi, k), .. })) = (&parte, &self.popup)
                         && *bi == i
                         && *k != p.chave()
-                        && !matches!(p, Parte::Busca)
                     {
                         let p = p.clone();
                         if p == Parte::Relogio {
@@ -1382,10 +1378,6 @@ impl App {
         }
         self.cal_hover = false;
         match p {
-            Parte::Busca => {
-                self.fechar_popup();
-                enfileirar(Cmd::Busca);
-            }
             Parte::Menu(n) if self.menu_nativo.is_some() => {
                 self.fechar_popup();
                 let b = &self.barras[i];
@@ -1403,12 +1395,7 @@ impl App {
         if msg == self.msg_appbar {
             if w as u32 == 1 {
                 let d = &self.docks[i];
-                let lado = match d.lado {
-                    Lado::Inferior => appbar::ABE_BOTTOM,
-                    Lado::Esquerda => appbar::ABE_LEFT,
-                    Lado::Direita => appbar::ABE_RIGHT,
-                };
-                appbar::posicionar(d.sup.hwnd, lado, d.mon.rect, d.reserva(&self.cfg.dock));
+                appbar::posicionar(d.sup.hwnd, borda(d.lado), d.mon.rect, d.reserva(&self.cfg.dock));
             }
             return Some(0);
         }
@@ -1448,10 +1435,7 @@ impl App {
                     d.arrasto = Some(a);
                 }
                 d.mouse = Some((u, v));
-                let h = d.item_em(x, y);
-                if h != d.hover {
-                    d.hover = h;
-                }
+                d.hover = d.item_em(x, y);
                 d.sujo = true;
                 Self::rastrear_saida(d.sup.hwnd);
                 Some(0)
@@ -1471,7 +1455,6 @@ impl App {
                     unsafe { SetCapture(d.sup.hwnd as HWND) };
                     let (u, v) = d.local_para_uv(x, y);
                     d.arrasto = Some(Arrasto { idx: it, x0: lo(l), y0: hi(l), ativo: false, u, v, remover: false });
-                    let _ = matches!(&d.itens[it].tipo, Tipo::App { fixado: Some(_), .. });
                 }
                 Some(0)
             }
@@ -1484,6 +1467,14 @@ impl App {
                     self.clicar_dock(i, a.idx);
                 }
                 self.docks[i].sujo = true;
+                Some(0)
+            }
+            // O Windows tirou o mouse de nos no meio do arrasto (UAC, Alt+Tab): desiste dele.
+            WM_CAPTURECHANGED => {
+                if self.docks[i].arrasto.take().is_some() {
+                    self.docks[i].sujo = true;
+                    self.atualizar_itens_dock();
+                }
                 Some(0)
             }
             WM_RBUTTONUP => {
@@ -1562,8 +1553,7 @@ impl App {
                         enfileirar(Cmd::Minimizar(fg));
                     }
                 } else {
-                    // Traz todas as minimizadas? So a primeira (a mais recente na ordem Z).
-                    let _ = exe;
+                    // So a primeira: a mais recente na ordem Z.
                     if !self.efeitos.restaurar(it.janelas[0], &self.docks, i, idx) {
                         enfileirar(Cmd::Ativar(it.janelas[0]));
                     }
@@ -1598,9 +1588,6 @@ impl App {
             // App aberto arrastado para a faixa de fixados: fixa.
             let c = caminho.clone();
             self.fixar(&c, None);
-        }
-        for d in &mut self.docks {
-            d.itens.clear();
         }
         self.atualizar_itens_dock();
     }
@@ -1640,9 +1627,6 @@ impl App {
             if dup {
                 self.cfg.fixados.retain(|f| !f.caminho.to_lowercase().ends_with("\\user pinned\\taskbar\\file explorer.lnk"));
                 self.salvar();
-                for d in &mut self.docks {
-                    d.itens.clear();
-                }
                 self.atualizar_itens_dock();
             }
             return;
@@ -1676,9 +1660,6 @@ impl App {
             }
         }
         self.salvar();
-        for d in &mut self.docks {
-            d.itens.clear();
-        }
         self.atualizar_itens_dock();
     }
 
@@ -1714,9 +1695,6 @@ impl App {
         let pos = pos.unwrap_or(self.cfg.fixados.len()).min(self.cfg.fixados.len());
         self.cfg.fixados.insert(pos, f);
         self.salvar();
-        for d in &mut self.docks {
-            d.itens.clear();
-        }
         self.atualizar_itens_dock();
         log(&format!("fixado na dock: {caminho}"));
     }
@@ -1850,6 +1828,10 @@ impl App {
                         unsafe { PostMessageW(self.principal as HWND, WM_ACORDAR, 0, 0) };
                     }
                 }
+                Some(0)
+            }
+            WM_CAPTURECHANGED => {
+                self.popup.as_mut()?.arrastando = None;
                 Some(0)
             }
             WM_ACTIVATE => {
@@ -2008,11 +1990,6 @@ impl App {
                 self.atualizar_popup_aberto();
             }
             Cmd::Fixar(c) => self.fixar(&c, None),
-            Cmd::Desafixar(exe) => {
-                self.cfg.fixados.retain(|f| !f.exe.eq_ignore_ascii_case(&exe));
-                self.salvar();
-                self.atualizar_itens_dock();
-            }
             Cmd::Calendario(d) => {
                 let t = win::hora_local();
                 self.cal = if d == 0 || self.cal.0 == 0 {
@@ -2097,7 +2074,12 @@ fn carregar_icone(cache: &RefCell<CacheIcones>, chave: &str, lado: u32) -> Optio
                     icones::icone_arquivo(caminho, 256)
                 }
                 .map(Rc::new);
-                cache.borrow_mut().fonte.insert(chave.to_string(), img.clone());
+                let mut c = cache.borrow_mut();
+                // Icones da bandeja trocam de chave a cada mudanca; 256 px = 256 KB cada.
+                if c.fonte.len() > 128 {
+                    c.fonte.clear();
+                }
+                c.fonte.insert(chave.to_string(), img.clone());
                 img
             }
         }

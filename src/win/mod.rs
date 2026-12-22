@@ -100,7 +100,6 @@ pub fn teclas(vks: &[u16]) {
 pub struct Monitor {
     pub hmon: isize,
     pub rect: RECT,
-    pub trabalho: RECT,
     pub nome: String,
     pub principal: bool,
     pub escala: f32,
@@ -117,7 +116,6 @@ pub fn monitores() -> Vec<Monitor> {
             v.push(Monitor {
                 hmon: h as isize,
                 rect: info.monitorInfo.rcMonitor,
-                trabalho: info.monitorInfo.rcWork,
                 nome: de_wide(&info.szDevice),
                 principal: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
                 escala: dx as f32 / 96.0,

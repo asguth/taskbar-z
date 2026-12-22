@@ -35,18 +35,22 @@ pub fn instalado() -> bool {
     exe.parent().map(|p| norm(p.to_path_buf())) == Some(norm(pasta_instalacao()))
 }
 
-fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
-    let sistema = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\System32\\curl.exe";
-    let saida = std::process::Command::new(sistema)
-        .args(["-sSfL", "--max-time", "120", "-H", "User-Agent: TaskbarZ-atualizador", "-H", "Accept: application/vnd.github+json"])
-        .args(args)
-        .creation_flags(SEM_JANELA)
+fn comando_curl(limite_s: &str) -> std::process::Command {
+    let curl = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\System32\\curl.exe";
+    let mut c = std::process::Command::new(curl);
+    c.args(["-sSfL", "--max-time", limite_s, "-H", "User-Agent: TaskbarZ-atualizador"]).creation_flags(SEM_JANELA);
+    c
+}
+
+fn api(caminho: &str) -> Result<serde_json::Value, String> {
+    let saida = comando_curl("120")
+        .args(["-H", "Accept: application/vnd.github+json", &format!("https://api.github.com/repos/{REPO}/{caminho}")])
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     if !saida.status.success() {
         return Err(String::from_utf8_lossy(&saida.stderr).trim().to_string());
     }
-    Ok(saida.stdout)
+    serde_json::from_slice(&saida.stdout).map_err(|e| format!("resposta invalida: {e}"))
 }
 
 /// Instalador de uma release do JSON da API do GitHub.
@@ -61,16 +65,14 @@ fn release_de(j: &serde_json::Value) -> Option<Release> {
 
 /// A release marcada como "latest" no GitHub.
 pub fn ultima() -> Result<Release, String> {
-    let corpo = curl(&[&format!("https://api.github.com/repos/{REPO}/releases/latest")])?;
-    let j: serde_json::Value = serde_json::from_slice(&corpo).map_err(|e| format!("resposta invalida: {e}"))?;
+    let j = api("releases/latest")?;
     j["tag_name"].as_str().ok_or("release sem tag")?;
     release_de(&j).ok_or_else(|| "release sem instalador".into())
 }
 
 /// A mais nova entre as releases publicadas, pre-releases (RC) incluidas.
 pub fn ultima_com_rc() -> Result<Release, String> {
-    let corpo = curl(&[&format!("https://api.github.com/repos/{REPO}/releases?per_page=30")])?;
-    let j: serde_json::Value = serde_json::from_slice(&corpo).map_err(|e| format!("resposta invalida: {e}"))?;
+    let j = api("releases?per_page=30")?;
     let lista = j.as_array().ok_or("resposta invalida")?;
     lista
         .iter()
@@ -159,12 +161,10 @@ pub fn verificar(rc: bool) -> Result<Option<Release>, String> {
 pub fn instalar(r: &Release) -> Result<(), String> {
     let destino = std::env::temp_dir().join(format!("TaskbarZ-Setup-{}.exe", r.versao));
     let _ = std::fs::remove_file(&destino);
-    let sistema = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into()) + "\\System32\\curl.exe";
-    let mut filho = std::process::Command::new(sistema)
-        .args(["-sSfL", "--max-time", "600", "-H", "User-Agent: TaskbarZ-atualizador", "-o"])
+    let mut filho = comando_curl("600")
+        .arg("-o")
         .arg(&destino)
         .arg(&r.instalador)
-        .creation_flags(SEM_JANELA)
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("curl: {e}"))?;
@@ -192,7 +192,9 @@ pub fn instalar(r: &Release) -> Result<(), String> {
     log(&format!("atualizacao: instalando {} ({})", r.versao, destino.display()));
     definir(Estado::Instalando(r.versao.clone()));
     let mut setup = std::process::Command::new(&destino).arg("--silencioso").spawn().map_err(|e| format!("abrir o instalador: {e}"))?;
-    let _ = setup.wait();
+    if !setup.wait().is_ok_and(|s| s.success()) {
+        return Err("o instalador falhou".into());
+    }
     definir(Estado::Instalado(r.versao.clone()));
     Ok(())
 }

@@ -2,14 +2,13 @@
 //! UpdateLayeredWindow. Pixel transparente nao recebe clique (passa para quem esta atras),
 //! entao a dock pode ser uma janela larga sem bloquear nada fora do vidro.
 //!
-//! O desfoque de verdade vem do DWM (accent policy, a mesma usada pelo menu Iniciar) e e
-//! recortado por uma regiao com as formas de vidro, para nao borrar o lado de fora.
+//! O desfoque atras do vidro fica numa segunda janela, logo abaixo (ver `fundo`).
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Once;
 
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, Rect};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Graphics::Dwm::*;
@@ -18,7 +17,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress
 use windows_sys::Win32::UI::Shell::DragAcceptFiles;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::gfx::para_bgra;
+use crate::gfx::{no_pixel, para_bgra};
 use crate::win::wide;
 
 pub const CLASSE: &str = "TaskbarZ.Superficie";
@@ -54,8 +53,8 @@ pub struct Superficie {
     pub visivel: bool,
     /// Opacidade da janela inteira (o fantasma das animacoes de janela some por aqui).
     pub alfa: u8,
-    desfoque: bool,
-    regiao: Vec<(i32, i32, i32, i32, i32)>,
+    /// Tamanho e raio atuais do recorte do desfoque.
+    recorte: (i32, i32, i32),
     /// Opacidade atual do desfoque (para nao chamar a Composition todo quadro).
     forca: f32,
     /// Janela do desfoque (0 = sem desfoque).
@@ -96,8 +95,7 @@ impl Superficie {
             velho: null_mut(),
             visivel: false,
             alfa: 255,
-            desfoque: false,
-            regiao: Vec::new(),
+            recorte: (0, 0, 0),
             forca: -1.0,
             fundo: 0,
             comp: None,
@@ -136,7 +134,6 @@ impl Superficie {
             self.velho = SelectObject(self.dc, self.bmp);
         }
         self.pix = Pixmap::new(w as u32, h as u32).unwrap();
-        self.regiao.clear();
     }
 
     fn liberar_dib(&mut self) {
@@ -193,28 +190,24 @@ impl Superficie {
         self.sincronizar_fundo();
     }
 
-    /// Desfoque no formato exato do vidro (x, y, w, h, raio em pixels locais).
+    /// Desfoque no formato exato do vidro.
     ///
     /// Em janela layered o DWM borra o retangulo inteiro; entao o desfoque mora numa janela
     /// de apoio ("fundo") logo abaixo da superficie, desenhada pelo Windows.UI.Composition:
-    /// HostBackdropBrush com recorte arredondado. As formas viram a caixa que as contem, com o
-    /// raio da primeira (barra, dock e popups tem uma forma so).
-    pub fn definir_desfoque(&mut self, forca: f32, formas: &[(i32, i32, i32, i32, i32)]) {
-        if forca <= 0.01 || formas.is_empty() {
+    /// HostBackdropBrush com recorte arredondado.
+    pub fn definir_desfoque(&mut self, forca: f32, vidro: Rect, raio: f32) {
+        if forca <= 0.01 {
             if self.fundo != 0 {
                 self.comp = None;
                 unsafe { DestroyWindow(self.fundo as HWND) };
                 self.fundo = 0;
-                self.regiao.clear();
             }
-            self.desfoque = false;
             return;
         }
-        self.desfoque = true;
         if self.fundo == 0 {
             self.fundo = criar_fundo(true);
             self.comp = super::fundo::Fundo::novo(self.fundo);
-            self.regiao.clear();
+            self.recorte = (0, 0, 0);
             self.forca = -1.0;
         }
         if (forca - self.forca).abs() > 0.001 {
@@ -223,23 +216,18 @@ impl Superficie {
                 c.opacidade(forca);
             }
         }
-        let x0 = formas.iter().map(|f| f.0).min().unwrap_or(0);
-        let y0 = formas.iter().map(|f| f.1).min().unwrap_or(0);
-        let x1 = formas.iter().map(|f| f.0 + f.2).max().unwrap_or(0);
-        let y1 = formas.iter().map(|f| f.1 + f.3).max().unwrap_or(0);
-        let (w, h) = ((x1 - x0).max(1), (y1 - y0).max(1));
-        let raio = formas[0].4;
-        let chave = vec![(0, 0, w, h, raio)];
-        if chave != self.regiao {
-            self.regiao = chave;
+        let (x, y, w, h) = no_pixel(vidro);
+        let recorte = (w, h, raio.round() as i32);
+        if recorte != self.recorte {
+            self.recorte = recorte;
             if let Some(c) = &self.comp {
-                // Meio pixel para dentro: a borda antialiasada do vidro cobre a do desfoque.
-                c.ajustar(w as f32, h as f32, raio as f32);
+                c.ajustar(w as f32, h as f32, recorte.2 as f32);
             }
         }
         let mostrar = if self.visivel { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
-        unsafe { SetWindowPos(self.fundo as HWND, self.hwnd as HWND, self.x + x0, self.y + y0, w, h, SWP_NOACTIVATE | mostrar) };
+        unsafe { SetWindowPos(self.fundo as HWND, self.hwnd as HWND, self.x + x, self.y + y, w, h, SWP_NOACTIVATE | mostrar) };
     }
+
     /// Janela de desfoque (destino das miniaturas do DWM); 0 se nao houver.
     pub fn hwnd_fundo(&self) -> isize {
         self.fundo
@@ -307,6 +295,7 @@ pub fn criar_fundo(topo: bool) -> isize {
         h as isize
     }
 }
+
 #[repr(C)]
 struct Accent {
     estado: u32,
@@ -322,7 +311,7 @@ struct Atributo {
     tamanho: usize,
 }
 
-/// SetWindowCompositionAttribute (user32, nao documentada): 3 = blur behind.
+/// SetWindowCompositionAttribute (user32, nao documentada).
 fn accent(hwnd: isize, estado: u32) {
     type Swca = unsafe extern "system" fn(HWND, *mut Atributo) -> BOOL;
     unsafe {
@@ -332,8 +321,5 @@ fn accent(hwnd: isize, estado: u32) {
         let mut a = Accent { estado, flags: 0, cor: 0, animacao: 0 };
         let mut d = Atributo { atributo: 19, dados: (&raw mut a).cast(), tamanho: size_of::<Accent>() };
         f(hwnd as HWND, &mut d);
-        // Sem a borda/sombra que o DWM poe em janelas popup no Windows 11.
-        let cantos: u32 = 1; // DWMWCP_DONOTROUND
-        DwmSetWindowAttribute(hwnd as HWND, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const cantos).cast(), 4);
     }
 }

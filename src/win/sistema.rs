@@ -97,7 +97,7 @@ pub fn desligar() {
 
 // ---------------------------------------------------------------- rede
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rede {
     pub conectada: bool,
     /// Adaptador ligado mas sem acesso a internet (cabo do modem fora, Wi-Fi sem rota...).
@@ -108,6 +108,13 @@ pub struct Rede {
 }
 
 pub fn rede() -> Rede {
+    let Some(r) = adaptadores_conectados().into_iter().next() else { return Rede::default() };
+    Rede { sem_internet: !tem_internet(), ..r }
+}
+
+/// Adaptadores conectados de verdade: operando e com gateway (descarta VPN parada, Hyper-V,
+/// loopback). `sem_internet` fica por conta de quem chama.
+fn adaptadores_conectados() -> Vec<Rede> {
     let mut tam: u32 = 32 * 1024;
     let mut buf = vec![0u8; tam as usize];
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
@@ -116,15 +123,15 @@ pub fn rede() -> Rede {
         buf = vec![0u8; tam as usize];
         r = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, null(), buf.as_mut_ptr().cast(), &mut tam) };
     }
+    let mut v = Vec::new();
     if r != 0 {
-        return Rede::default();
+        return v;
     }
     let mut p = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
     while !p.is_null() {
         let a = unsafe { &*p };
-        // Conectada de verdade = operando e com gateway (descarta VPN parada, Hyper-V, loopback).
         if a.OperStatus == 1 && a.IfType != 24 && !a.FirstGatewayAddress.is_null() {
-            let nome = unsafe { super::de_wide(std::slice::from_raw_parts(a.FriendlyName, 256)) };
+            let nome = unsafe { windows::core::PCWSTR(a.FriendlyName).to_string() }.unwrap_or_default();
             let mut ip = String::new();
             let mut u = a.FirstUnicastAddress;
             while !u.is_null() {
@@ -138,11 +145,11 @@ pub fn rede() -> Rede {
                 }
                 u = ua.Next;
             }
-            return Rede { conectada: true, sem_internet: !tem_internet(), wifi: a.IfType == 71, nome, ip };
+            v.push(Rede { conectada: true, sem_internet: false, wifi: a.IfType == 71, nome, ip });
         }
         p = a.Next;
     }
-    Rede::default()
+    v
 }
 
 fn arquivo_rede_desligada() -> std::path::PathBuf {
@@ -167,7 +174,7 @@ pub fn alternar_rede() {
         }
         return;
     }
-    let nomes = adaptadores_conectados();
+    let nomes: Vec<String> = adaptadores_conectados().into_iter().map(|r| r.nome).collect();
     if nomes.is_empty() {
         return;
     }
@@ -176,31 +183,6 @@ pub fn alternar_rede() {
         let _ = std::fs::create_dir_all(crate::config::pasta());
         let _ = std::fs::write(&arq, nomes.join("\r\n"));
     }
-}
-
-/// Nomes (FriendlyName) dos adaptadores fisicos/Wi-Fi com gateway, os que levam a internet.
-fn adaptadores_conectados() -> Vec<String> {
-    let mut tam: u32 = 32 * 1024;
-    let mut buf = vec![0u8; tam as usize];
-    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
-    let mut r = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, null(), buf.as_mut_ptr().cast(), &mut tam) };
-    if r == ERROR_BUFFER_OVERFLOW {
-        buf = vec![0u8; tam as usize];
-        r = unsafe { GetAdaptersAddresses(AF_UNSPEC as u32, flags, null(), buf.as_mut_ptr().cast(), &mut tam) };
-    }
-    let mut v = Vec::new();
-    if r != 0 {
-        return v;
-    }
-    let mut p = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
-    while !p.is_null() {
-        let a = unsafe { &*p };
-        if a.OperStatus == 1 && a.IfType != 24 && !a.FirstGatewayAddress.is_null() {
-            v.push(unsafe { super::de_wide(std::slice::from_raw_parts(a.FriendlyName, 256)) });
-        }
-        p = a.Next;
-    }
-    v
 }
 
 /// O que o proprio Windows acha da conectividade (o mesmo do icone da bandeja dele).
@@ -302,28 +284,27 @@ pub struct ItemBandeja {
     /// Chave de icone (mesmo formato de `abrir`).
     pub icone: String,
 }
-/// Processos rodando agora: nome do arquivo (minusculo) -> pid.
-pub fn processos() -> std::collections::HashMap<String, u32> {
-    let mut s = std::collections::HashMap::new();
+
+/// Processos rodando agora: (nome do arquivo em minusculas, pid).
+fn processos() -> Vec<(String, u32)> {
+    let mut v = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
-            return s;
+            return v;
         }
         let mut e: PROCESSENTRY32W = std::mem::zeroed();
         e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap, &mut e) != 0 {
-            loop {
-                s.entry(de_wide(&e.szExeFile).to_lowercase()).or_insert(e.th32ProcessID);
-                if Process32NextW(snap, &mut e) == 0 {
-                    break;
-                }
-            }
+        let mut ok = Process32FirstW(snap, &mut e);
+        while ok != 0 {
+            v.push((de_wide(&e.szExeFile).to_lowercase(), e.th32ProcessID));
+            ok = Process32NextW(snap, &mut e);
         }
         CloseHandle(snap);
     }
-    s
+    v
 }
+
 /// Pastas conhecidas que o Windows grava como GUID no caminho do icone da bandeja.
 fn expandir_pasta_conhecida(p: &str) -> String {
     let pf = std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_default();
@@ -357,9 +338,9 @@ pub fn itens_bandeja() -> Vec<ItemBandeja> {
         let Some(exe) = ler_texto(HKEY_CURRENT_USER, &chave, "ExecutablePath") else { continue };
         let exe = expandir_pasta_conhecida(&exe);
         let arquivo = std::path::Path::new(&exe).file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let Some(&pid) = rodando.get(&arquivo) else { continue };
+        let Some(&(_, pid)) = rodando.iter().find(|p| p.0 == arquivo) else { continue };
         let baixo = exe.to_lowercase();
-        // Do Windows so fica a Seguranca do Windows (a mesma do print de referencia).
+        // Do Windows so fica a Seguranca do Windows.
         if arquivo.is_empty() || arquivo.starts_with("taskbarz") || (baixo.starts_with(&win) && arquivo != "securityhealthsystray.exe") {
             continue;
         }
@@ -376,7 +357,6 @@ pub fn itens_bandeja() -> Vec<ItemBandeja> {
                 let desc = nome_do_produto(&exe);
                 let dica = ler_texto(HKEY_CURRENT_USER, &chave, "InitialTooltip").unwrap_or_default();
                 let dica = dica.lines().next().unwrap_or("").trim().to_string();
-                // A descricao do exe e estavel; a dica muda ("Steam - synchronizing").
                 // A descricao do exe e estavel; a dica muda ("Steam - synchronizing"). So usa a dica
                 // quando o exe nao tem descricao.
                 let nome = if arquivo == "securityhealthsystray.exe" {
@@ -400,31 +380,13 @@ pub fn itens_bandeja() -> Vec<ItemBandeja> {
     v.sort_by_key(|i| i.nome.to_lowercase());
     v
 }
-/// Fecha os processos com este nome de exe. Sem orcar: WM_CLOSE em todas as janelas de
-/// topo deles, ate as escondidas (o que o app faz ao pedir "Sair" pela bandeja costuma vir
-/// daqui). Com orcar: TerminateProcess.
+
+/// Fecha os processos com este nome de exe. Sem `forcar`: WM_CLOSE em todas as janelas de topo
+/// deles, ate as escondidas (onde muitos apps de bandeja tratam o "Sair"). Com `forcar`:
+/// TerminateProcess.
 pub fn encerrar_processo(nome: &str, forcar: bool) {
     let alvo = nome.to_lowercase();
-    let mut pids: Vec<u32> = Vec::new();
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return;
-        }
-        let mut e: PROCESSENTRY32W = std::mem::zeroed();
-        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap, &mut e) != 0 {
-            loop {
-                if de_wide(&e.szExeFile).to_lowercase() == alvo {
-                    pids.push(e.th32ProcessID);
-                }
-                if Process32NextW(snap, &mut e) == 0 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snap);
-    }
+    let pids: Vec<u32> = processos().into_iter().filter(|p| p.0 == alvo).map(|p| p.1).collect();
     if forcar {
         use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
         for pid in pids {
@@ -481,10 +443,6 @@ pub fn painel_emoji() {
 
 pub fn menu_iniciar() {
     teclas(&[VK_LWIN]);
-}
-
-pub fn busca() {
-    teclas(&[VK_LWIN, b'S' as u16]);
 }
 
 pub fn central_notificacoes() {
