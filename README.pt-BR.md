@@ -149,11 +149,12 @@ Português (Brasil), English, Español, Deutsch, Français, Русский, 日�
 
 O instalador de cada release vai sozinho para o [VirusTotal](https://www.virustotal.com) pelo [workflow de release](.github/workflows/release.yml). Se algum antivírus acusar, a release fica como rascunho até ser revisada; os falsos positivos conhecidos aparecem na tabela. Compare o SHA-256 abaixo (também nas notas da release) com `Get-FileHash TaskbarZ-Setup.exe` no PowerShell.
 
-> Programas novos e sem assinatura às vezes recebem detecções genéricas de machine learning (nomes terminados em `!ml`, como `Wacatac.B!ml`). São falsos positivos e são reportados ao fabricante sempre que aparecem.
+> **Falsos positivos conhecidos na 0.4.0-beta:** APEX (`Malicious`) e Bkav (`W32.Malware.754985B1`), 2 de 70 antivírus. Os dois nomes são genéricos, o que é comum em programas novos e sem assinatura. O instalador é compilado no GitHub a partir do código público, e você pode conferir o log da compilação e o SHA-256.
 
 <!-- VT:LINHAS -->
 | Versão | Data | SHA-256 | VirusTotal |
 |---|---|---|---|
+| [0.4.0-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.4.0-beta) | 2026-12-22 | `ebe4dc43c01b3a7e893b89af96637a1ddd5f5ff55722d5976e666233f2da2448` | [2 / 70 · Ver análise](https://www.virustotal.com/gui/file/ebe4dc43c01b3a7e893b89af96637a1ddd5f5ff55722d5976e666233f2da2448) (falsos positivos do APEX e do Bkav) |
 | [0.3.2-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.2-beta) | 2026-12-15 | `662866af9f6273ed00130c9ce0d0c188aa0e08329fef14244bde54f8e58fad08` | [2 / 69 · Ver relatório](https://www.virustotal.com/gui/file/662866af9f6273ed00130c9ce0d0c188aa0e08329fef14244bde54f8e58fad08) (falsos positivos de ML do APEX e da Microsoft) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · Ver análise](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (falso positivo do APEX) |
 

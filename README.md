@@ -149,11 +149,12 @@ English, Português (Brasil), Español, Deutsch, Français, Русский, 日�
 
 Every release installer is uploaded to [VirusTotal](https://www.virustotal.com) automatically by the [release workflow](.github/workflows/release.yml). If any antivirus flags it, the release is held as a draft until it has been reviewed; known false positives are listed in the table. Compare the SHA-256 below (also in the release notes) with `Get-FileHash TaskbarZ-Setup.exe` in PowerShell.
 
-> New, unsigned programs sometimes get generic machine-learning detections (names ending in `!ml`, such as `Wacatac.B!ml`). These are false positives and are reported to the vendor whenever they show up.
+> **Known false positives in 0.4.0-beta:** APEX (`Malicious`) and Bkav (`W32.Malware.754985B1`), 2 of 70 engines. Both names are generic, which is common for new, unsigned programs. The installer is built on GitHub from the public code, so you can check the build log and the SHA-256 yourself.
 
 <!-- VT:LINHAS -->
 | Version | Date | SHA-256 | VirusTotal |
 |---|---|---|---|
+| [0.4.0-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.4.0-beta) | 2026-12-22 | `ebe4dc43c01b3a7e893b89af96637a1ddd5f5ff55722d5976e666233f2da2448` | [2 / 70 · View report](https://www.virustotal.com/gui/file/ebe4dc43c01b3a7e893b89af96637a1ddd5f5ff55722d5976e666233f2da2448) (false positives from APEX and Bkav) |
 | [0.3.2-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.3.2-beta) | 2026-12-15 | `662866af9f6273ed00130c9ce0d0c188aa0e08329fef14244bde54f8e58fad08` | [2 / 69 · View report](https://www.virustotal.com/gui/file/662866af9f6273ed00130c9ce0d0c188aa0e08329fef14244bde54f8e58fad08) (APEX and Microsoft ML false positives) |
 | [0.2.5-beta](https://github.com/asguth/taskbar-z/releases/tag/v0.2.5-beta) | 2026-12-15 | `d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb` | [1 / 69 · View report](https://www.virustotal.com/gui/file/d9a2b3a875fdb7d22c137206ea8f1b550ebf71ec4b9ceae30779c65d759fbbcb) (APEX ML false positive) |
 
